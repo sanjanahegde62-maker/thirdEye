@@ -1,10 +1,48 @@
-HELP.md
-target/
-.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
+# ThirdEye AI Root Git Ignore
 
-### STS ###
+# Build Outputs
+target/
+**/target/
+dist/
+**/dist/
+dist-ssr/
+build/
+**/build/
+*.class
+
+# Maven Wrapper
+!.mvn/wrapper/maven-wrapper.jar
+!backend/.mvn/wrapper/maven-wrapper.jar
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Local Database & Data
+data/
+**/data/
+*.mv.db
+*.trace.db
+
+# Logs & Diagnostics
+*.log
+**/hs_err_pid*
+startup-log.txt
+
+# Environment & Secrets
+.env
+.env*.local
+*.local
+frontend/.env
+!frontend/.env.example
+!**/.env.example
+
+# IDE & Editor Configs
+.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/
 .apt_generated
 .classpath
 .factorypath
@@ -12,47 +50,10 @@ target/
 .settings
 .springBeans
 .sts4-cache
-
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-
-### NetBeans ###
 /nbproject/private/
 /nbbuild/
-/dist/
-/nbdist/
 /.nb-gradle/
-build/
-!**/src/main/**/build/
-!**/src/test/**/build/
 
-### VS Code ###
-.vscode/
-
-# Local database and data
-data/
-*.mv.db
-*.trace.db
-
-# Logs
-*.log
-startup-log.txt
-
-# Secrets and environment variables
-.env
-.env.*
-!.env.example
-
-# Build output
-target/
-
-# OS files
+# Operating System Files
 .DS_Store
 Thumbs.db
-
-thirdeye-mcp/node_modules/
-thirdeye-mcp-serve*/node_modules/
-

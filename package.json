@@ -1,0 +1,11 @@
+{
+  "name": "thirdeye-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ThirdEye AI full-stack monorepo",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "build:mcp": "npm --prefix mcp-server run build"
+  }
+}

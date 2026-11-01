@@ -1,6 +1,8 @@
 package com.thirdeye.backend;
 
 import com.thirdeye.backend.entity.Notification;
+import com.thirdeye.backend.entity.AppUser;
+import com.thirdeye.backend.repository.AppUserRepository;
 import com.thirdeye.backend.entity.UserProfile;
 import com.thirdeye.backend.repository.NotificationRepository;
 import com.thirdeye.backend.repository.UserProfileRepository;
@@ -12,6 +14,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 import java.util.List;
 
@@ -32,11 +35,17 @@ class ProfileAndNotificationTests {
     @Autowired UserProfileRepository profileRepo;
     @Autowired NotificationService notificationService;
     @Autowired NotificationRepository notificationRepo;
+    @Autowired AppUserRepository userRepository;
+    private static final String NOTIFICATION_USER = "notify@thirdeye.test";
+    private Long notificationUserId;
 
     @BeforeEach
     void reset() {
         notificationRepo.deleteAll();
         profileRepo.deleteAll();
+        notificationUserId = userRepository.findByEmail(NOTIFICATION_USER)
+                .orElseGet(() -> userRepository.save(new AppUser("Notification User", NOTIFICATION_USER, "not-used")))
+                .getId();
     }
 
     // ── Profile ──────────────────────────────────────────────────────────────
@@ -100,7 +109,7 @@ class ProfileAndNotificationTests {
     @Test
     @Order(6)
     void getNotifications_emptyState() throws Exception {
-        mockMvc.perform(get("/api/notifications"))
+        mockMvc.perform(get("/api/notifications").with(user(NOTIFICATION_USER).roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$").isEmpty());
@@ -109,7 +118,7 @@ class ProfileAndNotificationTests {
     @Test
     @Order(7)
     void getSummary_zeroWhenEmpty() throws Exception {
-        mockMvc.perform(get("/api/notifications/summary"))
+        mockMvc.perform(get("/api/notifications/summary").with(user(NOTIFICATION_USER).roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(0))
                 .andExpect(jsonPath("$.unread").value(0));
@@ -122,9 +131,9 @@ class ProfileAndNotificationTests {
                 Notification.EventType.REVIEW_COMPLETED,
                 "Review completed",
                 "Analysis done for review #1.",
-                1L);
+                1L, notificationUserId);
 
-        mockMvc.perform(get("/api/notifications"))
+        mockMvc.perform(get("/api/notifications").with(user(NOTIFICATION_USER).roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].title").value("Review completed"))
                 .andExpect(jsonPath("$[0].read").value(false));
@@ -133,45 +142,54 @@ class ProfileAndNotificationTests {
     @Test
     @Order(9)
     void markRead_singleNotification() throws Exception {
-        notificationService.emit(Notification.EventType.GENERAL, "Test", "msg", null);
-        List<Notification> all = notificationRepo.findAllByOrderByCreatedAtDesc();
-        Long id = all.get(0).getId();
-
-        mockMvc.perform(patch("/api/notifications/" + id + "/read"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.read").value(true));
+        notificationService.emit(Notification.EventType.GENERAL, "Test", "msg", null, notificationUserId);
+        Long id = notificationRepo.findByUserIdOrderByCreatedAtDesc(notificationUserId).get(0).getId();
+        mockMvc.perform(patch("/api/notifications/" + id + "/read").with(user(NOTIFICATION_USER).roles("USER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.read").value(true));
     }
 
     @Test
     @Order(10)
     void markAllRead_clearsUnread() throws Exception {
-        notificationService.emit(Notification.EventType.NEW_FINDINGS, "F1", "m1", 1L);
-        notificationService.emit(Notification.EventType.NEW_FINDINGS, "F2", "m2", 2L);
-
-        mockMvc.perform(patch("/api/notifications/read-all"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.unread").value(0));
+        notificationService.emit(Notification.EventType.NEW_FINDINGS, "F1", "m1", 1L, notificationUserId);
+        notificationService.emit(Notification.EventType.NEW_FINDINGS, "F2", "m2", 2L, notificationUserId);
+        mockMvc.perform(patch("/api/notifications/read-all").with(user(NOTIFICATION_USER).roles("USER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unread").value(0));
     }
 
     @Test
     @Order(11)
     void summary_countsUnreadCorrectly() {
-        notificationService.emit(Notification.EventType.REVIEW_COMPLETED, "T1", "m", 1L);
-        notificationService.emit(Notification.EventType.NEW_FINDINGS,     "T2", "m", 1L);
-
-        var summary = notificationService.getSummary();
+        notificationService.emit(Notification.EventType.REVIEW_COMPLETED, "T1", "m", 1L, notificationUserId);
+        notificationService.emit(Notification.EventType.NEW_FINDINGS, "T2", "m", 1L, notificationUserId);
+        var summary = notificationService.getSummaryByUserId(notificationUserId);
         assertThat((long) (Long) summary.get("total")).isEqualTo(2L);
         assertThat((long) (Long) summary.get("unread")).isEqualTo(2L);
-
-        notificationService.markAllRead();
-        var after = notificationService.getSummary();
-        assertThat((long) (Long) after.get("unread")).isEqualTo(0L);
+        notificationService.markAllReadByUserId(notificationUserId);
+        assertThat((long) (Long) notificationService.getSummaryByUserId(notificationUserId).get("unread")).isEqualTo(0L);
     }
 
     @Test
+    @Order(13)
+    void notificationsArePrivateToTheirAccount() throws Exception {
+        AppUser other = userRepository.save(new AppUser("Other User", "other-notify@thirdeye.test", "not-used"));
+        notificationService.emit(Notification.EventType.GENERAL, "Private", "private message", null, notificationUserId);
+        Long notificationId = notificationRepo.findByUserIdOrderByCreatedAtDesc(notificationUserId).get(0).getId();
+        mockMvc.perform(get("/api/notifications").with(user(other.getEmail()).roles("USER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(patch("/api/notifications/" + notificationId + "/read").with(user(other.getEmail()).roles("USER")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @Order(14)
+    void notificationRoutesRequireAuthentication() throws Exception {
+        mockMvc.perform(get("/api/notifications")).andExpect(status().isUnauthorized());
+    }
+    @Test
     @Order(12)
     void markRead_unknownId_returns404() throws Exception {
-        mockMvc.perform(patch("/api/notifications/999999/read"))
+        mockMvc.perform(patch("/api/notifications/999999/read").with(user(NOTIFICATION_USER).roles("USER")))
                 .andExpect(status().isNotFound());
     }
 }

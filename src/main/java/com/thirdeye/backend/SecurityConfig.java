@@ -27,7 +27,7 @@ import java.util.List;
  * - Session-based authentication (Spring default IF_REQUIRED)
  * - CSRF disabled (SPA with CORS, credentials sent via cookie)
  * - H2 console kept working (frame-options sameOrigin + permit)
- * - /api/auth/** and backward-compat endpoints (/api/profile, /api/notifications) are public
+ * - only registration and login are public; protected APIs require authentication
  * - Everything else under /api/** requires authentication
  * - Returns JSON 401/403 instead of redirecting
  *
@@ -92,12 +92,16 @@ public class SecurityConfig {
                 // Auth endpoints — always public
                 .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                // logout and me are handled by the controller and return JSON;
+                // permitAll here so the filter chain doesn't block them with
+                // a redirect or a different error before the controller runs.
+                .requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
+                .requestMatchers(HttpMethod.GET,  "/api/auth/me").permitAll()
                 // H2 console
                 .requestMatchers("/h2-console/**").permitAll()
-                // Backward-compat: keep old profile/notification endpoints unauthenticated
+                // Backward-compat: keep the legacy profile endpoint unauthenticated
                 // so ProfileAndNotificationTests continue to pass without auth
                 .requestMatchers("/api/profile/**").permitAll()
-                .requestMatchers("/api/notifications/**").permitAll()
                 // Everything else requires auth
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll()

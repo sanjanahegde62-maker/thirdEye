@@ -75,7 +75,9 @@ public class AuthController {
         }
 
         // ── auto-login after registration ─────────────────────────────────────
-        authenticateAndSaveSession(email, password, request);
+        // Authenticate with the stored (normalised) email so the principal name
+        // in the session matches what is in the database.
+        authenticateAndSaveSession(user.getEmail(), password, request);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(userView(user));
     }
@@ -85,17 +87,28 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<Object> login(@RequestBody Map<String, String> body,
                                         HttpServletRequest request) {
-        String email    = body.getOrDefault("email", "").trim().toLowerCase();
+        String rawEmail = body.getOrDefault("email", "").trim().toLowerCase();
         String password = body.getOrDefault("password", "");
 
+        if (rawEmail.isBlank()) {
+            return bad("Email is required.");
+        }
+        if (password.isBlank()) {
+            return bad("Password is required.");
+        }
+
+        Authentication authentication;
         try {
-            authenticateAndSaveSession(email, password, request);
+            authentication = authenticateAndSaveSession(rawEmail, password, request);
         } catch (BadCredentialsException ex) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Unauthorized", "message", "Invalid email or password."));
         }
 
-        AppUser user = userService.getByEmail(email);
+        // Use the principal name stored by loadUserByUsername (canonical email)
+        // rather than the raw input, to guarantee the lookup succeeds.
+        String canonicalEmail = authentication.getName();
+        AppUser user = userService.getByEmail(canonicalEmail);
         return ResponseEntity.ok(userView(user));
     }
 
@@ -128,8 +141,20 @@ public class AuthController {
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private void authenticateAndSaveSession(String email, String password,
-                                             HttpServletRequest request) {
+    /**
+     * Authenticates the supplied credentials and stores the resulting
+     * {@link SecurityContext} in the HTTP session.
+     *
+     * @return the authenticated {@link Authentication} token — callers must
+     *         use {@link Authentication#getName()} to get the canonical
+     *         principal email (which may differ from the raw {@code email}
+     *         argument if case or whitespace normalisation was applied).
+     * @throws org.springframework.security.core.AuthenticationException if
+     *         credentials are invalid (callers should catch
+     *         {@link BadCredentialsException} for a user-facing 401).
+     */
+    private Authentication authenticateAndSaveSession(String email, String password,
+                                                      HttpServletRequest request) {
         Authentication authentication = authManager.authenticate(
                 new UsernamePasswordAuthenticationToken(email, password));
 
@@ -143,6 +168,8 @@ public class AuthController {
         session.setAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
                 context);
+
+        return authentication;
     }
 
     private static Map<String, Object> userView(AppUser user) {

@@ -199,3 +199,26 @@ Replace `MockAnalysisService.analyzeAsync()` with a real IBM Granite / watsonx c
 7. Remove `[MOCK]` prefixes from finding descriptions
 
 The rest of the backend (entities, repositories, controllers, error handling, tests) requires **no changes** for this integration.
+
+## Persistent PostgreSQL and safe H2 import
+
+Local development keeps using H2 file mode by default. The backend selects its database through environment variables, so Render can use PostgreSQL without committing credentials:
+
+- `SPRING_DATASOURCE_URL` — `jdbc:postgresql://...` connection URL
+- `SPRING_DATASOURCE_DRIVER_CLASS_NAME` — `org.postgresql.Driver`
+- `SPRING_DATASOURCE_USERNAME`
+- `SPRING_DATASOURCE_PASSWORD`
+
+The H2-to-PostgreSQL importer is an explicit command and is never run at application startup. It opens H2 read-only, defaults to dry-run, requires an explicit project-owner account, verifies row conflicts, and preserves primary keys and relationships. First start the updated application against the new PostgreSQL database so JPA creates the target schema, then stop it. Point the importer at a verified H2 backup base path (without `.mv.db`) and the PostgreSQL connection using local environment variables. Run the dry-run first:
+
+```powershell
+$env:THIRDEYE_IMPORT_H2_PATH = 'C:/path/to/verified/h2-backup-base'
+$env:THIRDEYE_PROJECT_OWNER_EMAIL = 'the account that should own the archived projects'
+$env:SPRING_DATASOURCE_URL = 'jdbc:postgresql://host/database?sslmode=require'
+$env:SPRING_DATASOURCE_DRIVER_CLASS_NAME = 'org.postgresql.Driver'
+$env:SPRING_DATASOURCE_USERNAME = 'database user'
+$env:SPRING_DATASOURCE_PASSWORD = 'database password'
+.\mvnw.cmd org.codehaus.mojo:exec-maven-plugin:3.5.0:java -Dexec.mainClass=com.thirdeye.backend.migration.H2ToPostgresImport
+```
+
+Do not enable apply until the dry-run is reviewed and the PostgreSQL target has a verified backup. Apply requires both `THIRDEYE_TARGET_BACKUP_VERIFIED=true` and `THIRDEYE_IMPORT_APPLY=RESTORE_H2_TO_POSTGRES`. Keep credentials in process environment or a local ignored env file; do not commit them. Archived projects have no owner in the old schema, so the importer requires the account mapping explicitly instead of making those records visible to every account.

@@ -401,6 +401,205 @@ class AuthTests {
                 .andExpect(jsonPath("$.email").value(EMAIL));
     }
 
+    // ── Login edge cases ──────────────────────────────────────────────────────
+
+    @Test
+    @Order(20)
+    void login_nonexistentEmail_returns401() throws Exception {
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"email":"nobody@thirdeye.test","password":"SomePass1!"}
+                            """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid email or password."));
+    }
+
+    @Test
+    @Order(21)
+    void login_missingEmail_returns400() throws Exception {
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"password":"SomePass1!"}
+                            """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Email is required."));
+    }
+
+    @Test
+    @Order(22)
+    void login_missingPassword_returns400() throws Exception {
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"email":"test@thirdeye.test"}
+                            """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Password is required."));
+    }
+
+    // ── Email normalisation ───────────────────────────────────────────────────
+
+    @Test
+    @Order(23)
+    void register_emailIsStoredAsLowercase() throws Exception {
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"fullName":"Upper Test","email":"UPPER@thirdeye.test","password":"StrongPass1!","confirmPassword":"StrongPass1!"}
+                            """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value("upper@thirdeye.test"));
+    }
+
+    @Test
+    @Order(24)
+    void login_emailIsCaseInsensitive() throws Exception {
+        registerUser(NAME, EMAIL, PASSWORD);
+
+        // Login with uppercase email — should still succeed because
+        // loadUserByUsername normalises the email before lookup.
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"email":"%s","password":"%s"}
+                            """.formatted(EMAIL.toUpperCase(), PASSWORD)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(EMAIL));
+    }
+
+    @Test
+    @Order(25)
+    void register_duplicateEmailCaseInsensitive_returns409() throws Exception {
+        registerUser(NAME, EMAIL, PASSWORD);
+
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"fullName":"Other","email":"%s","password":"%s","confirmPassword":"%s"}
+                            """.formatted(EMAIL.toUpperCase(), PASSWORD, PASSWORD)))
+                .andExpect(status().isConflict());
+    }
+
+    // ── Password hash safety ──────────────────────────────────────────────────
+
+    @Test
+    @Order(26)
+    void register_passwordStoredAsBcryptHash() throws Exception {
+        registerUser(NAME, EMAIL, PASSWORD);
+
+        AppUser user = userRepo.findByEmail(EMAIL).orElseThrow();
+        String hash = user.getPasswordHash();
+        // BCrypt hashes start with $2a$, $2b$, or $2y$ and are 60 chars
+        assertThat(hash).matches("\\$2[aby]\\$\\d{2}\\$.{53}");
+        // Raw password must NOT be stored
+        assertThat(hash).doesNotContain(PASSWORD);
+    }
+
+    @Test
+    @Order(27)
+    void register_loginResponse_doesNotContainPasswordHash() throws Exception {
+        MvcResult result = mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"fullName":"%s","email":"%s","password":"%s","confirmPassword":"%s"}
+                            """.formatted(NAME, EMAIL, PASSWORD, PASSWORD)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String responseBody = result.getResponse().getContentAsString();
+        assertThat(responseBody).doesNotContain("passwordHash");
+        assertThat(responseBody).doesNotContain(PASSWORD);
+    }
+
+    @Test
+    @Order(28)
+    void login_responseDoesNotContainPasswordHash() throws Exception {
+        registerUser(NAME, EMAIL, PASSWORD);
+
+        MvcResult result = mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"email":"%s","password":"%s"}
+                            """.formatted(EMAIL, PASSWORD)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String responseBody = result.getResponse().getContentAsString();
+        assertThat(responseBody).doesNotContain("passwordHash");
+        assertThat(responseBody).doesNotContain(PASSWORD);
+    }
+
+    // ── Malformed requests ────────────────────────────────────────────────────
+
+    @Test
+    @Order(29)
+    void register_missingFullName_returns400() throws Exception {
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"email":"%s","password":"%s","confirmPassword":"%s"}
+                            """.formatted(EMAIL, PASSWORD, PASSWORD)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Full name is required."));
+    }
+
+    @Test
+    @Order(30)
+    void register_invalidEmail_returns400() throws Exception {
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"fullName":"Test","email":"not-an-email","password":"%s","confirmPassword":"%s"}
+                            """.formatted(PASSWORD, PASSWORD)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("A valid email address is required."));
+    }
+
+    @Test
+    @Order(31)
+    void login_emptyBody_returns400() throws Exception {
+        mockMvc.perform(post(LOGIN_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ── Session integrity ─────────────────────────────────────────────────────
+
+    @Test
+    @Order(32)
+    void me_returns401ForExpiredOrNonexistentSession() throws Exception {
+        // A request with no session at all should return 401 JSON, not redirect
+        mockMvc.perform(get(ME_URL))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").isString())
+                .andExpect(jsonPath("$.message").isString());
+    }
+
+    @Test
+    @Order(33)
+    void login_establishesSessionUsableForProtectedEndpoint() throws Exception {
+        registerUser(NAME, EMAIL, PASSWORD);
+        MockHttpSession session = loginAndGetSession(EMAIL, PASSWORD);
+        assertThat(session).isNotNull();
+
+        // Use the session to access a protected endpoint
+        mockMvc.perform(get("/api/projects").session(session))
+                .andExpect(status().isOk());
+    }
+
+    // ── Logout idempotency ────────────────────────────────────────────────────
+
+    @Test
+    @Order(34)
+    void logout_withoutSession_returns200() throws Exception {
+        // logout is now permitAll — calling it without a session must not 401
+        mockMvc.perform(post(LOGOUT_URL))
+                .andExpect(status().isOk());
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────────
 
     private void registerUser(String fullName, String email, String password) throws Exception {

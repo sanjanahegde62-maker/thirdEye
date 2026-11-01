@@ -48,11 +48,20 @@ public class AppUserService implements UserDetailsService {
 
     /**
      * Loads a user by email for Spring Security — username IS email in this app.
+     *
+     * <p>Uses a case-insensitive query so that accounts created before email
+     * normalisation was enforced (or migrated from another database) are still
+     * found.  The principal stored in the session will always be the stored
+     * (already-normalised) email, not the raw value passed here.
      */
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        AppUser user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+        String normalised = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        AppUser user = userRepository.findByEmailIgnoreCase(normalised)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + normalised));
+        // Use the stored (canonical) email as the principal name so that all
+        // subsequent lookups are consistent even if the caller supplied a
+        // differently-cased email.
         return new User(user.getEmail(), user.getPasswordHash(), Collections.emptyList());
     }
 

@@ -8,6 +8,8 @@ import java.util.List;
 
 public interface GeneratedTestRepository extends JpaRepository<GeneratedTest, Long> {
 
+    boolean existsByIdAndReview_IdAndReview_Project_Owner_Email(Long id, Long reviewId, String email);
+
     List<GeneratedTest> findByReview_Id(Long reviewId);
 
     @Transactional

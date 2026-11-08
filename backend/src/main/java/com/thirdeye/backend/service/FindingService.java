@@ -7,6 +7,7 @@ import com.thirdeye.backend.repository.FindingRepository;
 import com.thirdeye.backend.repository.ReviewRepository;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +46,40 @@ public class FindingService {
     }
 
     /**
-     * Returns a severity summary for a given review.
+     * Ignores or suppresses a finding within a review.
+     * Idempotent: repeated calls safely update reason and return the suppressed finding.
+     */
+    public Finding ignoreFinding(Long reviewId, Long findingId, String reason) {
+        getReviewOrThrow(reviewId);
+        Finding finding = findingRepository.findByIdAndReview_Id(findingId, reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Finding not found with id: " + findingId + " for review: " + reviewId));
+
+        finding.setIgnored(true);
+        finding.setIgnoredReason(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Suppressed by user");
+        if (finding.getIgnoredAt() == null) {
+            finding.setIgnoredAt(LocalDateTime.now());
+        }
+        return findingRepository.save(finding);
+    }
+
+    /**
+     * Un-ignores or restores a suppressed finding back to active status.
+     */
+    public Finding unignoreFinding(Long reviewId, Long findingId) {
+        getReviewOrThrow(reviewId);
+        Finding finding = findingRepository.findByIdAndReview_Id(findingId, reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Finding not found with id: " + findingId + " for review: " + reviewId));
+
+        finding.setIgnored(false);
+        finding.setIgnoredReason(null);
+        finding.setIgnoredAt(null);
+        return findingRepository.save(finding);
+    }
+
+    /**
+     * Returns an active finding severity summary for a given review (excluding ignored findings).
      *
      * <p>Response shape:
      * <pre>{@code
@@ -55,7 +89,8 @@ public class FindingService {
      *   "critical": 1,
      *   "high": 2,
      *   "medium": 1,
-     *   "low": 1
+     *   "low": 1,
+     *   "ignored": 1
      * }
      * }</pre>
      *
@@ -64,11 +99,12 @@ public class FindingService {
     public Map<String, Object> getSummary(Long reviewId) {
         getReviewOrThrow(reviewId); // 404 if review missing
 
-        long total    = findingRepository.findByReview_Id(reviewId).size();
-        long critical = findingRepository.countByReview_IdAndSeverityIgnoreCase(reviewId, "critical");
-        long high     = findingRepository.countByReview_IdAndSeverityIgnoreCase(reviewId, "high");
-        long medium   = findingRepository.countByReview_IdAndSeverityIgnoreCase(reviewId, "medium");
-        long low      = findingRepository.countByReview_IdAndSeverityIgnoreCase(reviewId, "low");
+        long total    = findingRepository.countByReview_IdAndIgnoredFalse(reviewId);
+        long critical = findingRepository.countByReview_IdAndSeverityIgnoreCaseAndIgnoredFalse(reviewId, "critical");
+        long high     = findingRepository.countByReview_IdAndSeverityIgnoreCaseAndIgnoredFalse(reviewId, "high");
+        long medium   = findingRepository.countByReview_IdAndSeverityIgnoreCaseAndIgnoredFalse(reviewId, "medium");
+        long low      = findingRepository.countByReview_IdAndSeverityIgnoreCaseAndIgnoredFalse(reviewId, "low");
+        long ignored  = findingRepository.countByReview_IdAndIgnoredTrue(reviewId);
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("reviewId", reviewId);
@@ -77,6 +113,7 @@ public class FindingService {
         summary.put("high", high);
         summary.put("medium", medium);
         summary.put("low", low);
+        summary.put("ignored", ignored);
         return summary;
     }
 

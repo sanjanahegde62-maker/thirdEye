@@ -21,7 +21,7 @@ import {
 import SeverityBadge from '../components/SeverityBadge'
 import { getProjects } from '../services/api/projects'
 import { getReviewsByProject } from '../services/api/reviews'
-import { getFindingsByReview } from '../services/api/findings'
+import { getFindingsByReview, getFindingsSummary } from '../services/api/findings'
 import { getTests, generateTests } from '../services/api/tests'
 import { apiRequest } from '../services/api/client'
 
@@ -218,7 +218,7 @@ export default function BobIntegration() {
 
       // Step 5: get_findings_summary
       setStep('summary', 'running')
-      const summaryData = await apiRequest(`/api/reviews/${target.id}/findings/summary`, { method: 'GET' })
+      const summaryData = await getFindingsSummary(target.id)
       setResult('summary', summaryData)
       setSummary(summaryData)
       setStep('summary', 'done')

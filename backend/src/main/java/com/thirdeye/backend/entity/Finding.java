@@ -2,6 +2,7 @@ package com.thirdeye.backend.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "findings")
@@ -34,6 +35,14 @@ public class Finding {
     @Column(length = 5000)
     private String suggestion;
 
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean ignored = false;
+
+    @Column(length = 1000)
+    private String ignoredReason;
+
+    private LocalDateTime ignoredAt;
+
     public Finding() {
     }
 
@@ -54,6 +63,7 @@ public class Finding {
         this.line = line;
         this.description = description;
         this.suggestion = suggestion;
+        this.ignored = false;
     }
 
     public Long getId() {
@@ -122,5 +132,29 @@ public class Finding {
 
     public void setSuggestion(String suggestion) {
         this.suggestion = suggestion;
+    }
+
+    public boolean isIgnored() {
+        return ignored;
+    }
+
+    public void setIgnored(boolean ignored) {
+        this.ignored = ignored;
+    }
+
+    public String getIgnoredReason() {
+        return ignoredReason;
+    }
+
+    public void setIgnoredReason(String ignoredReason) {
+        this.ignoredReason = ignoredReason;
+    }
+
+    public LocalDateTime getIgnoredAt() {
+        return ignoredAt;
+    }
+
+    public void setIgnoredAt(LocalDateTime ignoredAt) {
+        this.ignoredAt = ignoredAt;
     }
 }

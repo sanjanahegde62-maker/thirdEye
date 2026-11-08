@@ -209,6 +209,49 @@ server.registerTool(
   }
 );
 
+// ── Tool: ignore_finding ───────────────────────────────────────────────────────
+server.registerTool(
+  "ignore_finding",
+  {
+    description:
+      "Ignore or suppress a finding for a ThirdEye review. Requires reviewId and findingId, and an optional reason string.",
+    inputSchema: z.object({
+      reviewId: z.number().int().positive().describe("Review ID"),
+      findingId: z.number().int().positive().describe("Finding ID"),
+      reason: z.string().optional().describe("Reason for suppressing the finding"),
+    }),
+  },
+  async ({ reviewId, findingId, reason }) => {
+    try {
+      return ok(JSON.stringify(
+        await api("PATCH", `/api/reviews/${reviewId}/findings/${findingId}/ignore`, reason ? { reason } : {}),
+        null, 2
+      ));
+    } catch (e) { return err(e); }
+  }
+);
+
+// ── Tool: unignore_finding ─────────────────────────────────────────────────────
+server.registerTool(
+  "unignore_finding",
+  {
+    description:
+      "Restore an ignored or suppressed finding back to active status for a ThirdEye review.",
+    inputSchema: z.object({
+      reviewId: z.number().int().positive().describe("Review ID"),
+      findingId: z.number().int().positive().describe("Finding ID"),
+    }),
+  },
+  async ({ reviewId, findingId }) => {
+    try {
+      return ok(JSON.stringify(
+        await api("PATCH", `/api/reviews/${reviewId}/findings/${findingId}/unignore`),
+        null, 2
+      ));
+    } catch (e) { return err(e); }
+  }
+);
+
 // ── Tool: generate_tests ───────────────────────────────────────────────────────
 server.registerTool(
   "generate_tests",

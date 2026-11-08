@@ -1,11 +1,11 @@
-﻿import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { Download, ShieldCheck, Loader2 } from 'lucide-react'
 import Button from '../components/Button'
 import ProgressRing from '../components/ProgressRing'
 import SeverityBadge from '../components/SeverityBadge'
 import { getReviewsByProject } from '../services/api/reviews'
-import { getFindingsByReview } from '../services/api/findings'
+import { getFindingsByReview, getFindingsSummary } from '../services/api/findings'
 import { apiRequest } from '../services/api/client'
 
 export default function Report() {
@@ -29,7 +29,7 @@ export default function Report() {
       if (latest.status === 'COMPLETED') {
         const [f, s] = await Promise.all([
           getFindingsByReview(latest.id),
-          apiRequest(`/api/reviews/${latest.id}/findings/summary`, { method: 'GET' }),
+          getFindingsSummary(latest.id),
         ])
         setFindings(f || [])
         setSummary(s)
@@ -70,10 +70,11 @@ export default function Report() {
     </div>
   )
 
-  const criticalCount = summary?.critical ?? findings.filter(f => f.severity === 'critical').length
-  const highCount     = summary?.high     ?? findings.filter(f => f.severity === 'high').length
-  const total         = summary?.total    ?? findings.length
-  // Risk score: weighted estimate based on severity counts (not AI-computed)
+  const activeFindings = findings.filter(f => !f.ignored)
+  const criticalCount  = summary?.critical ?? activeFindings.filter(f => f.severity === 'critical').length
+  const highCount      = summary?.high     ?? activeFindings.filter(f => f.severity === 'high').length
+  const total          = summary?.total    ?? activeFindings.length
+  // Risk score: weighted estimate based on active severity counts (not AI-computed)
   const riskScore = Math.min(100, Math.round(criticalCount * 30 + highCount * 15 + (summary?.medium ?? 0) * 5))
 
   const handleExportPdf = () => window.print()
@@ -106,7 +107,8 @@ export default function Report() {
                 : 'No critical issues — review the findings before merging'}
             </h2>
             <p className="max-w-md text-sm text-ivory-100/70">
-              {total} finding{total !== 1 ? 's' : ''} across the changeset.
+              {total} active finding{total !== 1 ? 's' : ''} across the changeset.
+              {summary?.ignored > 0 && ` (${summary.ignored} ignored)`}
               {criticalCount > 0 && ' Resolve all critical findings first.'}
             </p>
             {/* Risk score is a weighted estimate based on finding severity — not AI-computed */}
@@ -118,11 +120,14 @@ export default function Report() {
       {/* Stats grid */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <div className="rounded-xl2 border border-sand-line bg-ivory-card p-5 shadow-soft">
-          <p className="text-xs font-medium text-plum/50">Findings</p>
+          <p className="text-xs font-medium text-plum/50">Active Findings</p>
           <p className="mt-2 font-serif text-2xl font-semibold text-plum">{total}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {[['critical', criticalCount], ['high', highCount], ['medium', summary?.medium ?? 0], ['low', summary?.low ?? 0]].map(([sev, count]) =>
               count > 0 ? <span key={sev} className="text-[11px] font-medium text-plum/50">{count} {sev}</span> : null
+            )}
+            {summary?.ignored > 0 && (
+              <span className="text-[11px] font-medium text-plum/40">{summary.ignored} ignored</span>
             )}
           </div>
         </div>
@@ -165,7 +170,14 @@ export default function Report() {
                 <div key={f.id} className="flex items-center justify-between gap-4 py-3">
                   <div className="flex items-center gap-3">
                     <SeverityBadge severity={f.severity} />
-                    <span className="text-sm text-plum">{f.title}</span>
+                    <span className={`text-sm ${f.ignored ? 'line-through text-plum/50' : 'text-plum'}`}>
+                      {f.title}
+                    </span>
+                    {f.ignored && (
+                      <span className="rounded bg-sand-line/60 px-1.5 py-0.5 text-[11px] font-semibold text-plum/60">
+                        Ignored
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono text-xs text-plum/45">{f.file?.split('/').pop()}</span>
                 </div>

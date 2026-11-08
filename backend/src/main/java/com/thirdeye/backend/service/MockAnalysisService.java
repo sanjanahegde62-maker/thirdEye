@@ -12,7 +12,9 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Asynchronous code-review analysis service.
@@ -38,44 +40,39 @@ import java.util.List;
  * references continue to resolve without change.
  *
  * <p><strong>Historical data</strong>: findings persisted by previous runs
- * (including the recovered historical review ID 1) are not touched by this
- * service.  The engine only processes reviews that are explicitly submitted
- * or re-triggered.
+ * are preserved when analysis is re-run, including any user suppression/ignore state.
  */
 @Service
 public class MockAnalysisService {
 
     private static final Logger log = LoggerFactory.getLogger(MockAnalysisService.class);
 
-    private final ReviewRepository     reviewRepository;
-    private final FindingRepository    findingRepository;
-    private final StaticAnalysisEngine engine;
-    private final NotificationService  notificationService;
+    private final ReviewRepository       reviewRepository;
+    private final FindingRepository      findingRepository;
+    private final NotificationService    notificationService;
+    private final StaticAnalysisEngine   engine;
 
     public MockAnalysisService(ReviewRepository reviewRepository,
                                FindingRepository findingRepository,
-                               StaticAnalysisEngine engine,
-                               NotificationService notificationService) {
+                               NotificationService notificationService,
+                               StaticAnalysisEngine engine) {
         this.reviewRepository    = reviewRepository;
         this.findingRepository   = findingRepository;
-        this.engine              = engine;
         this.notificationService = notificationService;
+        this.engine              = engine;
     }
 
     /**
-     * Runs analysis asynchronously so that {@code POST /reviews} returns
-     * immediately while analysis proceeds in the background.
+     * Runs static analysis on the diff stored in the given review asynchronously.
      *
-     * <p>Steps:
-     * <ol>
-     *   <li>Mark review ANALYZING (progress 10 %)</li>
-     *   <li>Delete any existing findings for this review (idempotent re-run)</li>
-     *   <li>Run the static-analysis engine against the stored diff</li>
-     *   <li>Persist findings, mark COMPLETED (progress 100 %)</li>
-     *   <li>Emit REVIEW_COMPLETED and NEW_FINDINGS notifications</li>
-     * </ol>
+     * <p>Updates the review status through:
+     * {@code PENDING} → {@code ANALYZING} (progress 10) → (engine runs) →
+     * (progress 70) → {@code COMPLETED} (progress 100).
      *
-     * <p>On unexpected error the review is marked FAILED.
+     * <p>On unhandled exception: sets status to {@code FAILED}.
+     *
+     * <p>Idempotent: any previous findings for this review are cleared before
+     * the new set is persisted, preserving user-ignored suppression state for unchanged findings.
      */
     @Async
     @Transactional
@@ -94,21 +91,40 @@ public class MockAnalysisService {
             review.setProgress(10);
             reviewRepository.save(review);
 
-            // Step 2 — clear stale findings (idempotent re-run)
+            // Step 2 — capture any existing suppressed signatures before clearing
+            List<Finding> existingFindings = findingRepository.findByReview_Id(reviewId);
+            Map<String, Finding> ignoredMap = new HashMap<>();
+            for (Finding ef : existingFindings) {
+                if (ef.isIgnored()) {
+                    String sig = ef.getFile() + ":" + ef.getLine() + ":" + ef.getTitle();
+                    ignoredMap.put(sig, ef);
+                }
+            }
+
+            // Step 3 — clear stale findings (idempotent re-run)
             findingRepository.deleteByReview_Id(reviewId);
 
-            // Step 3 — run the engine
+            // Step 4 — run the engine
             String diff = review.getCodeDiff() == null ? "" : review.getCodeDiff();
             List<Finding> findings = engine.analyze(review, diff);
+            for (Finding f : findings) {
+                String sig = f.getFile() + ":" + f.getLine() + ":" + f.getTitle();
+                Finding prev = ignoredMap.get(sig);
+                if (prev != null) {
+                    f.setIgnored(true);
+                    f.setIgnoredReason(prev.getIgnoredReason());
+                    f.setIgnoredAt(prev.getIgnoredAt());
+                }
+            }
 
-            // Step 4 — progress update
+            // Step 5 — progress update
             review.setProgress(70);
             reviewRepository.save(review);
 
-            // Step 5 — persist findings
+            // Step 6 — persist findings
             findingRepository.saveAll(findings);
 
-            // Step 6 — mark COMPLETED
+            // Step 7 — mark COMPLETED
             review.setStatus("COMPLETED");
             review.setProgress(100);
             reviewRepository.save(review);
@@ -116,7 +132,7 @@ public class MockAnalysisService {
             log.info("[ANALYSIS] Completed review {} — {} findings (rules: {})",
                     reviewId, findings.size(), engine.registeredRuleIds());
 
-            // Step 7 — emit notifications
+            // Step 8 — emit notifications
             notificationService.emit(
                     EventType.REVIEW_COMPLETED,
                     "Review completed: " + review.getTitle(),

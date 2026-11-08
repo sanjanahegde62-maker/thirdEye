@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useOutletContext, useNavigate } from 'react-router-dom'
 import { Check, Loader2, Circle, ThumbsUp, MessageSquareWarning, Ban, ArrowRight, RefreshCw } from 'lucide-react'
 import ProgressRing from '../components/ProgressRing'
@@ -138,8 +138,9 @@ export default function Overview() {
 
   const stages        = buildStages(review.status, review.progress)
   const isRunning     = review.status === 'PENDING' || review.status === 'ANALYZING'
-  const criticalCount = findings.filter(f => f.severity === 'critical').length
-  const topFindings   = findings.filter(f => f.severity === 'critical' || f.severity === 'high')
+  const activeFindings = findings.filter(f => !f.ignored)
+  const criticalCount = activeFindings.filter(f => f.severity === 'critical').length
+  const topFindings   = activeFindings.filter(f => f.severity === 'critical' || f.severity === 'high')
   const statusLabel   = { PENDING: 'Queued', ANALYZING: 'In review', COMPLETED: 'Completed', FAILED: 'Failed' }[review.status] ?? review.status
   const statusBg      = { PENDING: 'bg-sand text-plum/70', ANALYZING: 'bg-coral-soft text-coral-deep', COMPLETED: 'bg-plum-50 text-plum', FAILED: 'bg-coral/10 text-coral-deep' }[review.status] ?? 'bg-sand text-plum/70'
 
@@ -187,7 +188,7 @@ export default function Overview() {
           <StatCard label="Files changed"  value={review.filesChanged} />
           <StatCard label="Lines added"    value={`+${review.linesAdded}`}   accent="terracotta" />
           <StatCard label="Lines removed"  value={`-${review.linesRemoved}`} />
-          <StatCard label="Open findings"  value={findings.length} sub={`${criticalCount} critical`} accent="coral" />
+          <StatCard label="Open findings"  value={activeFindings.length} sub={`${criticalCount} critical`} accent="coral" />
         </div>
       </div>
 

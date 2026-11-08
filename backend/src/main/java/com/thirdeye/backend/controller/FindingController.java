@@ -16,15 +16,18 @@ import java.util.Map;
 public class FindingController {
     private final FindingService findingService;
     private final ProjectOwnershipService ownershipService;
+
     public FindingController(FindingService findingService, ProjectOwnershipService ownershipService) {
         this.findingService = findingService;
         this.ownershipService = ownershipService;
     }
+
     @GetMapping
     public List<Finding> getFindings(@PathVariable Long reviewId, Principal principal) {
         ownershipService.requireReviewOwner(reviewId, principal.getName());
         return findingService.getFindingsByReview(reviewId);
     }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Finding createFinding(@PathVariable Long reviewId, @Valid @RequestBody CreateFindingRequest request,
@@ -33,11 +36,33 @@ public class FindingController {
         return findingService.createFinding(reviewId, request.getTitle(), request.getSeverity(),
                 request.getCategory(), request.getFile(), request.getLine(), request.getDescription(), request.getSuggestion());
     }
+
+    @RequestMapping(value = "/{findingId}/ignore", method = {RequestMethod.PATCH, RequestMethod.POST, RequestMethod.PUT})
+    public Finding ignoreFinding(
+            @PathVariable Long reviewId,
+            @PathVariable Long findingId,
+            @RequestBody(required = false) IgnoreFindingRequest request,
+            Principal principal) {
+        ownershipService.requireReviewOwner(reviewId, principal.getName());
+        String reason = request != null ? request.getReason() : null;
+        return findingService.ignoreFinding(reviewId, findingId, reason);
+    }
+
+    @RequestMapping(value = "/{findingId}/unignore", method = {RequestMethod.PATCH, RequestMethod.POST, RequestMethod.PUT})
+    public Finding unignoreFinding(
+            @PathVariable Long reviewId,
+            @PathVariable Long findingId,
+            Principal principal) {
+        ownershipService.requireReviewOwner(reviewId, principal.getName());
+        return findingService.unignoreFinding(reviewId, findingId);
+    }
+
     @GetMapping("/summary")
     public Map<String, Object> getSummary(@PathVariable Long reviewId, Principal principal) {
         ownershipService.requireReviewOwner(reviewId, principal.getName());
         return findingService.getSummary(reviewId);
     }
+
     public static class CreateFindingRequest {
         @NotBlank(message = "title must not be blank") private String title;
         private String severity;
@@ -60,5 +85,11 @@ public class FindingController {
         public void setDescription(String description) { this.description = description; }
         public String getSuggestion() { return suggestion; }
         public void setSuggestion(String suggestion) { this.suggestion = suggestion; }
+    }
+
+    public static class IgnoreFindingRequest {
+        private String reason;
+        public String getReason() { return reason; }
+        public void setReason(String reason) { this.reason = reason; }
     }
 }

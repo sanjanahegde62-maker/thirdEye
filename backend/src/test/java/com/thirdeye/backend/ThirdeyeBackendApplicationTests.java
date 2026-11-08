@@ -294,6 +294,91 @@ class ThirdeyeBackendApplicationTests {
                 .andExpect(status().isNotFound());
     }
 
+    // ── finding ignore & suppression ──────────────────────────────────────────
+
+    @Test
+    void ignoreFinding_marksFindingAsIgnoredAndUpdatesSummary() throws Exception {
+        Project project = saveOwnedProject("Proj", "d", "http://r", "ACTIVE");
+        Review review = reviewRepository.save(new Review(project, "Rev", ""));
+        Finding f1 = findingRepository.save(new Finding(review, "SQL Injection", "critical", "security", "f.java", 10, "desc", "sugg"));
+        Finding f2 = findingRepository.save(new Finding(review, "Hardcoded Secret", "high", "security", "f.java", 20, "desc", "sugg"));
+
+        // Step 1: Initial summary
+        mockMvc.perform(auth(get("/api/reviews/" + review.getId() + "/findings/summary")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.critical").value(1))
+                .andExpect(jsonPath("$.high").value(1))
+                .andExpect(jsonPath("$.ignored").value(0));
+
+        // Step 2: Ignore f1
+        mockMvc.perform(auth(patch("/api/reviews/" + review.getId() + "/findings/" + f1.getId() + "/ignore"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"False positive in test harness\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(f1.getId()))
+                .andExpect(jsonPath("$.ignored").value(true))
+                .andExpect(jsonPath("$.ignoredReason").value("False positive in test harness"))
+                .andExpect(jsonPath("$.ignoredAt").isNotEmpty())
+                .andExpect(jsonPath("$.title").value("SQL Injection"));
+
+        // Step 3: Persistence check
+        Finding reloaded = findingRepository.findById(f1.getId()).orElseThrow();
+        assertThat(reloaded.isIgnored()).isTrue();
+        assertThat(reloaded.getIgnoredReason()).isEqualTo("False positive in test harness");
+        assertThat(reloaded.getIgnoredAt()).isNotNull();
+
+        // Step 4: Finding list returns both active and ignored
+        mockMvc.perform(auth(get("/api/reviews/" + review.getId() + "/findings")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[?(@.id == " + f1.getId() + ")].ignored").value(true))
+                .andExpect(jsonPath("$[?(@.id == " + f2.getId() + ")].ignored").value(false));
+
+        // Step 5: Summary excludes ignored from active
+        mockMvc.perform(auth(get("/api/reviews/" + review.getId() + "/findings/summary")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.critical").value(0))
+                .andExpect(jsonPath("$.high").value(1))
+                .andExpect(jsonPath("$.ignored").value(1));
+
+        // Step 6: Repeated ignore (idempotent)
+        mockMvc.perform(auth(patch("/api/reviews/" + review.getId() + "/findings/" + f1.getId() + "/ignore"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Updated suppression reason\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ignored").value(true))
+                .andExpect(jsonPath("$.ignoredReason").value("Updated suppression reason"));
+
+        // Step 7: Unignore / restore
+        mockMvc.perform(auth(patch("/api/reviews/" + review.getId() + "/findings/" + f1.getId() + "/unignore")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ignored").value(false));
+
+        // Step 8: Restored in summary
+        mockMvc.perform(auth(get("/api/reviews/" + review.getId() + "/findings/summary")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.critical").value(1))
+                .andExpect(jsonPath("$.ignored").value(0));
+    }
+
+    @Test
+    void ignoreFinding_unauthorizedUser_returns404() throws Exception {
+        Project project = saveOwnedProject("Proj", "d", "http://r", "ACTIVE");
+        Review review = reviewRepository.save(new Review(project, "Rev", ""));
+        Finding f = findingRepository.save(new Finding(review, "Vuln", "critical", "security", "f.java", 1, "d", "s"));
+
+        userRepository.findByEmail("unauthorized-user@test.local").orElseGet(() -> userRepository.save(new AppUser("Unauthorized", "unauthorized-user@test.local", "pwd")));
+
+        mockMvc.perform(post("/api/reviews/" + review.getId() + "/findings/" + f.getId() + "/ignore")
+                        .with(user("unauthorized-user@test.local"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Attempt\"}"))
+                .andExpect(status().isNotFound());
+    }
+
     // ── /analyze endpoint ─────────────────────────────────────────────────────
 
     @Test

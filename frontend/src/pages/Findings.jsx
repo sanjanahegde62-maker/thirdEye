@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect } from 'react'
-import { ChevronDown, Lightbulb } from 'lucide-react'
+import { ChevronDown, Lightbulb, EyeOff, RotateCcw } from 'lucide-react'
 import { useOutletContext } from 'react-router-dom'
 import SeverityBadge from '../components/SeverityBadge'
 import { getReviewsByProject } from '../services/api/reviews'
-import { getFindingsByReview } from '../services/api/findings'
+import { getFindingsByReview, ignoreFinding, unignoreFinding } from '../services/api/findings'
 
 const severityOrder = ['critical', 'high', 'medium', 'low']
 const categories = ['All', 'Security', 'Bugs', 'Quality', 'Coverage']
@@ -20,10 +20,13 @@ export default function Findings() {
     const [reviews, setReviews] = useState([])
     const [selectedReviewId, setSelectedReviewId] = useState('')
     const [findings, setFindings] = useState([])
+    const [statusFilter, setStatusFilter] = useState('active') // 'active' | 'ignored' | 'all'
     const [severityFilter, setSeverityFilter] = useState('all')
     const [category, setCategory] = useState('All')
     const [expanded, setExpanded] = useState(null)
     const [loading, setLoading] = useState(false)
+    const [actionLoading, setActionLoading] = useState(null)
+    const [actionNotice, setActionNotice] = useState('')
     const [error, setError] = useState('')
 
     useEffect(() => {
@@ -77,9 +80,54 @@ export default function Findings() {
         loadFindings()
     }, [selectedReviewId])
 
+    const handleIgnore = async (findingId) => {
+        try {
+            setActionLoading(findingId)
+            setError('')
+            const updated = await ignoreFinding(selectedReviewId, findingId, 'Suppressed by user')
+            setFindings((prev) =>
+                prev.map((f) =>
+                    f.id === findingId
+                        ? { ...f, ignored: true, ignoredReason: updated.ignoredReason, ignoredAt: updated.ignoredAt }
+                        : f
+                )
+            )
+            setActionNotice('Finding ignored. It is now excluded from active statistics.')
+            setTimeout(() => setActionNotice(''), 3500)
+        } catch (err) {
+            setError(err.message || 'Failed to ignore finding')
+        } finally {
+            setActionLoading(null)
+        }
+    }
+
+    const handleUnignore = async (findingId) => {
+        try {
+            setActionLoading(findingId)
+            setError('')
+            await unignoreFinding(selectedReviewId, findingId)
+            setFindings((prev) =>
+                prev.map((f) =>
+                    f.id === findingId
+                        ? { ...f, ignored: false, ignoredReason: null, ignoredAt: null }
+                        : f
+                )
+            )
+            setActionNotice('Finding restored to active issues.')
+            setTimeout(() => setActionNotice(''), 3500)
+        } catch (err) {
+            setError(err.message || 'Failed to restore finding')
+        } finally {
+            setActionLoading(null)
+        }
+    }
+
+    const activeFindings = useMemo(() => findings.filter((f) => !f.ignored), [findings])
+    const ignoredFindings = useMemo(() => findings.filter((f) => f.ignored), [findings])
+
     const severityCounts = useMemo(
         () =>
-            findings.reduce(
+            activeFindings.reduce(
                 (counts, finding) => {
                     const severity = finding.severity?.toLowerCase()
                     counts[severity] = (counts[severity] || 0) + 1
@@ -87,19 +135,19 @@ export default function Findings() {
                 },
                 {}
             ),
-        [findings]
+        [activeFindings]
     )
 
     const filtered = useMemo(
         () =>
-            findings.filter(
-                (f) =>
-                    (severityFilter === 'all' ||
-                        f.severity?.toLowerCase() === severityFilter) &&
-                    (category === 'All' ||
-                        f.category?.toLowerCase() === category.toLowerCase())
-            ),
-        [findings, severityFilter, category]
+            findings.filter((f) => {
+                if (statusFilter === 'active' && f.ignored) return false
+                if (statusFilter === 'ignored' && !f.ignored) return false
+                if (severityFilter !== 'all' && f.severity?.toLowerCase() !== severityFilter) return false
+                if (category !== 'All' && f.category?.toLowerCase() !== category.toLowerCase()) return false
+                return true
+            }),
+        [findings, statusFilter, severityFilter, category]
     )
 
     return (
@@ -109,7 +157,8 @@ export default function Findings() {
                     Findings
                 </h1>
                 <p className="mt-1 text-sm text-plum/60">
-                    {findings.length} issues found across the changeset
+                    {activeFindings.length} open issues across the changeset
+                    {ignoredFindings.length > 0 && ` (${ignoredFindings.length} ignored)`}
                 </p>
             </div>
 
@@ -132,6 +181,49 @@ export default function Findings() {
                 </div>
             )}
 
+            {/* Status tabs: Active vs Ignored vs All */}
+            <div className="flex items-center gap-2 border-b border-sand-line pb-3">
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter('active')}
+                    className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                        statusFilter === 'active'
+                            ? 'bg-plum text-ivory-100'
+                            : 'text-plum/70 hover:bg-sand-line/30 hover:text-plum'
+                    }`}
+                >
+                    Active ({activeFindings.length})
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter('ignored')}
+                    className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                        statusFilter === 'ignored'
+                            ? 'bg-plum text-ivory-100'
+                            : 'text-plum/70 hover:bg-sand-line/30 hover:text-plum'
+                    }`}
+                >
+                    Ignored ({ignoredFindings.length})
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                        statusFilter === 'all'
+                            ? 'bg-plum text-ivory-100'
+                            : 'text-plum/70 hover:bg-sand-line/30 hover:text-plum'
+                    }`}
+                >
+                    All ({findings.length})
+                </button>
+            </div>
+
+            {actionNotice && (
+                <div className="rounded-lg bg-sand-line/40 px-4 py-2 text-xs font-medium text-plum">
+                    {actionNotice}
+                </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2.5">
                 <button
                     onClick={() => setSeverityFilter('all')}
@@ -141,7 +233,7 @@ export default function Findings() {
                             : 'border-sand-line bg-ivory-card text-plum/60 hover:text-plum'
                     }`}
                 >
-                    All ({findings.length})
+                    All ({statusFilter === 'ignored' ? ignoredFindings.length : statusFilter === 'all' ? findings.length : activeFindings.length})
                 </button>
 
                 {severityOrder.map((sev) => (
@@ -200,8 +292,10 @@ export default function Findings() {
                         return (
                             <div
                                 key={f.id}
-                                className={`overflow-hidden rounded-xl2 border border-l-4 border-sand-line bg-ivory-card shadow-soft ${
-                                    severityBorder[severity] || 'border-l-sand-line'
+                                className={`overflow-hidden rounded-xl2 border border-l-4 shadow-soft transition-opacity ${
+                                    f.ignored
+                                        ? 'border-sand-line border-l-sand-line/60 bg-ivory-card/60 opacity-80'
+                                        : severityBorder[severity] || 'border-sand-line border-l-sand-line bg-ivory-card'
                                 }`}
                             >
                                 <button
@@ -210,8 +304,13 @@ export default function Findings() {
                                 >
                                     <div className="flex min-w-0 items-center gap-3.5">
                                         <SeverityBadge severity={severity} />
+                                        {f.ignored && (
+                                            <span className="inline-flex items-center gap-1 rounded-md bg-sand-line/70 px-2 py-0.5 text-xs font-semibold text-plum/70">
+                                                <EyeOff size={12} /> Ignored
+                                            </span>
+                                        )}
                                         <div className="min-w-0">
-                                            <p className="truncate text-sm font-medium text-plum">
+                                            <p className={`truncate text-sm font-medium ${f.ignored ? 'line-through text-plum/60' : 'text-plum'}`}>
                                                 {f.title}
                                             </p>
                                             <p className="truncate font-mono text-xs text-plum/50">
@@ -230,6 +329,19 @@ export default function Findings() {
 
                                 {isOpen && (
                                     <div className="border-t border-sand-line px-5 py-4">
+                                        {f.ignored && (
+                                            <div className="mb-3 flex items-center justify-between rounded-lg border border-sand-line/80 bg-sand-line/30 px-3.5 py-2 text-xs text-plum/80">
+                                                <div>
+                                                    <span className="font-semibold text-plum">Suppressed finding:</span> {f.ignoredReason || 'Ignored by user'}
+                                                </div>
+                                                {f.ignoredAt && (
+                                                    <span className="text-[11px] text-plum/50">
+                                                        {new Date(f.ignoredAt).toLocaleDateString()}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+
                                         <p className="text-sm leading-relaxed text-plum/75">
                                             {f.description}
                                         </p>
@@ -243,6 +355,31 @@ export default function Findings() {
                                                 {f.suggestion}
                                             </p>
                                         </div>
+
+                                        <div className="mt-4 flex items-center justify-between border-t border-sand-line/60 pt-3">
+                                            <span className="font-mono text-xs text-plum/40">
+                                                Rule: {f.category} · Finding #{f.id}
+                                            </span>
+                                            {f.ignored ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleUnignore(f.id)}
+                                                    disabled={actionLoading === f.id}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-sand-line bg-ivory-card px-3 py-1.5 text-xs font-medium text-plum shadow-soft hover:bg-ivory-200 transition-colors"
+                                                >
+                                                    <RotateCcw size={13} /> {actionLoading === f.id ? 'Restoring...' : 'Restore finding'}
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleIgnore(f.id)}
+                                                    disabled={actionLoading === f.id}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-coral/30 bg-coral/10 px-3 py-1.5 text-xs font-medium text-coral hover:bg-coral/20 transition-colors"
+                                                >
+                                                    <EyeOff size={13} /> {actionLoading === f.id ? 'Ignoring...' : 'Ignore finding'}
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -251,7 +388,9 @@ export default function Findings() {
 
                     {filtered.length === 0 && (
                         <div className="rounded-xl2 border border-dashed border-sand-line bg-ivory-card px-5 py-10 text-center text-sm text-plum/50">
-                            No findings match these filters.
+                            {statusFilter === 'ignored'
+                                ? 'No ignored findings for this review.'
+                                : 'No findings match these filters.'}
                         </div>
                     )}
                 </div>

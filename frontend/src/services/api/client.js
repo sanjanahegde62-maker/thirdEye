@@ -143,16 +143,27 @@ export async function apiRequest(path, options = {}, isRetry = false) {
   }
 
   let response
+  const fetchOptions = {
+    ...requestOptions,
+    method: upperMethod,
+    headers,
+    credentials: 'include',
+    ...(requestBody === undefined ? {} : { body: requestBody }),
+  }
   try {
-    response = await fetch(buildUrl(path), {
-      ...requestOptions,
-      method: upperMethod,
-      headers,
-      credentials: 'include',
-      ...(requestBody === undefined ? {} : { body: requestBody }),
-    })
+    response = await fetch(buildUrl(path), fetchOptions)
   } catch (fetchError) {
-    throw new NetworkError(fetchError)
+    // If cross-origin direct call to Render fails (e.g. ISP/extension block or cold-start),
+    // fall back to same-origin /api proxy when hosted on Vercel.
+    if (API_BASE_URL && typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+      try {
+        response = await fetch(path, fetchOptions)
+      } catch {
+        throw new NetworkError(fetchError)
+      }
+    } else {
+      throw new NetworkError(fetchError)
+    }
   }
 
   // If a mutating request failed with 403 (e.g. CSRF token mismatch or expired),

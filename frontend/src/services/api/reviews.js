@@ -1,4 +1,9 @@
-﻿import { apiRequest } from './client'
+import { apiRequest } from './client'
+
+export const getAllReviews = () =>
+    apiRequest('/api/reviews', {
+        method: 'GET'
+    })
 
 export const getReviewsByProject = (projectId) =>
     apiRequest(`/api/projects/${projectId}/reviews`, {

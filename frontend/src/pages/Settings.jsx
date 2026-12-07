@@ -1,22 +1,24 @@
-import { useState, useEffect } from "react"
-import { apiRequest } from "../services/api/client"
-import { useAuth } from "../hooks/useAuth"
+import { useState, useEffect } from 'react'
+import { Loader2, Check, Bell, Lock } from 'lucide-react'
+import Button from '../components/Button'
+import { apiRequest } from '../services/api/client'
 
-function Toggle({ checked, onChange, disabled }) {
+function Toggle({ checked, onChange, disabled, label }) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none disabled:opacity-50 ${
-        checked ? "bg-plum" : "bg-sand-line"
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none disabled:opacity-50 ${
+        checked ? 'bg-cyber' : 'bg-obsidian-700'
       }`}
     >
       <span
-        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform ${
-          checked ? "translate-x-5" : "translate-x-0"
+        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+          checked ? 'translate-x-4' : 'translate-x-0'
         }`}
       />
     </button>
@@ -24,159 +26,147 @@ function Toggle({ checked, onChange, disabled }) {
 }
 
 export default function Settings() {
-  const { user, refreshUser } = useAuth()
-
-  // Profile state
-  const [profileName,  setProfileName]  = useState("")
-  const [profileEmail, setProfileEmail] = useState("")
-  const [profSaving,   setProfSaving]   = useState(false)
-  const [profSuccess,  setProfSuccess]  = useState(false)
-  const [profError,    setProfError]    = useState("")
-
-  // Prefs state
   const [reviewCompleted, setReviewCompleted] = useState(true)
-  const [newFindings,     setNewFindings]     = useState(true)
-  const [testsGenerated,  setTestsGenerated]  = useState(true)
-  const [prefSaving,      setPrefSaving]      = useState(false)
-  const [prefSuccess,     setPrefSuccess]     = useState(false)
-  const [prefError,       setPrefError]       = useState("")
+  const [newFindings, setNewFindings] = useState(true)
+  const [testsGenerated, setTestsGenerated] = useState(true)
 
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [success, setSuccess] = useState('')
+  const [error, setError] = useState('')
 
-  // Load settings on mount
   useEffect(() => {
-    apiRequest("/api/settings")
-      .then(data => {
-        setProfileName(data.profile?.name  || "")
-        setProfileEmail(data.profile?.email || "")
+    apiRequest('/api/settings')
+      .then((data) => {
         setReviewCompleted(data.preferences?.reviewCompleted ?? true)
-        setNewFindings(data.preferences?.newFindings         ?? true)
-        setTestsGenerated(data.preferences?.testsGenerated   ?? true)
+        setNewFindings(data.preferences?.newFindings ?? true)
+        setTestsGenerated(data.preferences?.testsGenerated ?? true)
       })
-      .catch(() => {})
+      .catch((err) => setError(err.message || 'Failed to load settings.'))
       .finally(() => setLoading(false))
   }, [])
 
-  const handleSaveProfile = async (e) => {
+  const handleSavePrefs = async (e) => {
     e.preventDefault()
-    setProfError("")
-    setProfSuccess(false)
-    if (!profileName.trim()) { setProfError("Name cannot be blank."); return }
-    setProfSaving(true)
+    setSaving(true)
+    setError('')
+    setSuccess('')
     try {
-      await apiRequest("/api/settings/profile", {
-        method: "PATCH",
-        body: { name: profileName.trim(), email: profileEmail.trim() },
-      })
-      await refreshUser()
-      setProfSuccess(true)
-      setTimeout(() => setProfSuccess(false), 3000)
-    } catch (err) {
-      setProfError(err?.message || "Failed to save profile.")
-    } finally {
-      setProfSaving(false)
-    }
-  }
-
-  const handleSavePrefs = async () => {
-    setPrefError("")
-    setPrefSuccess(false)
-    setPrefSaving(true)
-    try {
-      await apiRequest("/api/settings/preferences", {
-        method: "PATCH",
+      await apiRequest('/api/settings/preferences', {
+        method: 'PATCH',
         body: { reviewCompleted, newFindings, testsGenerated },
       })
-      setPrefSuccess(true)
-      setTimeout(() => setPrefSuccess(false), 3000)
+      setSuccess('Notification preferences saved.')
+      setTimeout(() => setSuccess(''), 3000)
     } catch (err) {
-      setPrefError(err?.message || "Failed to save preferences.")
+      setError(err.message || 'Failed to save preferences.')
     } finally {
-      setPrefSaving(false)
+      setSaving(false)
     }
   }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-48 text-plum/40 text-sm">
-        Loading settings…
+      <div className="flex items-center justify-center py-24">
+        <Loader2 size={24} className="animate-spin text-cyber" />
       </div>
     )
   }
 
+  const prefRows = [
+    {
+      label: 'Review completed',
+      desc: 'Notify when asynchronous static analysis finishes for a submitted diff.',
+      checked: reviewCompleted,
+      onChange: setReviewCompleted,
+    },
+    {
+      label: 'New security findings',
+      desc: 'Notify when vulnerabilities are detected in a review.',
+      checked: newFindings,
+      onChange: setNewFindings,
+    },
+    {
+      label: 'Generated test scaffolds',
+      desc: 'Notify when regression test templates are generated for a review.',
+      checked: testsGenerated,
+      onChange: setTestsGenerated,
+    },
+  ]
+
   return (
-    <div className="mx-auto max-w-xl space-y-8 py-8 px-4">
-      <h1 className="font-serif text-2xl font-bold text-plum">Settings</h1>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-white">Settings</h1>
+        <p className="mt-0.5 text-xs text-slate-400">
+          Configure workspace notification preferences and security defaults.
+        </p>
+      </div>
 
-      {/* Profile section */}
-      <section className="rounded-xl border border-sand-line bg-ivory-card p-6">
-        <h2 className="mb-4 text-sm font-semibold text-plum">Profile</h2>
-        {user && (
-          <p className="mb-4 text-xs text-plum/50">
-            Signed in as <span className="font-medium">{user.email}</span>
-          </p>
-        )}
-        <form onSubmit={handleSaveProfile} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-plum/70 mb-1.5">Display name</label>
-            <input
-              value={profileName}
-              onChange={e => setProfileName(e.target.value)}
-              placeholder="Your name"
-              className="w-full rounded-lg border border-sand-line bg-ivory-base px-3.5 py-2.5 text-sm text-plum placeholder:text-plum/30 outline-none focus:border-plum/50 transition"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-plum/70 mb-1.5">Email</label>
-            <input
-              type="email"
-              value={profileEmail}
-              onChange={e => setProfileEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full rounded-lg border border-sand-line bg-ivory-base px-3.5 py-2.5 text-sm text-plum placeholder:text-plum/30 outline-none focus:border-plum/50 transition"
-            />
-          </div>
+      <form
+        onSubmit={handleSavePrefs}
+        className="rounded-xl border border-border-subtle bg-obsidian-850 p-6 shadow-panel space-y-5"
+      >
+        <div className="flex items-center gap-2 border-b border-border-subtle pb-3">
+          <Bell size={16} className="text-cyber" />
+          <h2 className="text-sm font-semibold text-white">Notification Preferences</h2>
+        </div>
 
-          {profError   && <p className="text-xs text-coral">{profError}</p>}
-          {profSuccess && <p className="text-xs text-green-600">Profile saved.</p>}
-
-          <button
-            type="submit"
-            disabled={profSaving}
-            className="rounded-lg bg-plum px-4 py-2 text-sm font-semibold text-white hover:bg-plum/90 disabled:opacity-60 transition"
-          >
-            {profSaving ? "Saving…" : "Save profile"}
-          </button>
-        </form>
-      </section>
-
-      {/* Notification preferences */}
-      <section className="rounded-xl border border-sand-line bg-ivory-card p-6">
-        <h2 className="mb-4 text-sm font-semibold text-plum">Notification Preferences</h2>
-        <div className="space-y-4">
-          {[
-            { label: "Review completed",  value: reviewCompleted, setter: setReviewCompleted },
-            { label: "New findings",      value: newFindings,     setter: setNewFindings     },
-            { label: "Tests generated",   value: testsGenerated,  setter: setTestsGenerated  },
-          ].map(({ label, value, setter }) => (
-            <div key={label} className="flex items-center justify-between">
-              <span className="text-sm text-plum/80">{label}</span>
-              <Toggle checked={value} onChange={setter} disabled={prefSaving} />
+        <div className="divide-y divide-border-subtle">
+          {prefRows.map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-4 py-3.5">
+              <div>
+                <p className="text-xs font-medium text-slate-200">{row.label}</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{row.desc}</p>
+              </div>
+              <Toggle
+                label={row.label}
+                checked={row.checked}
+                onChange={row.onChange}
+                disabled={saving}
+              />
             </div>
           ))}
         </div>
 
-        {prefError   && <p className="mt-3 text-xs text-coral">{prefError}</p>}
-        {prefSuccess && <p className="mt-3 text-xs text-green-600">Preferences saved.</p>}
+        {error && (
+          <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            {error}
+          </p>
+        )}
+        {success && (
+          <p className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+            <Check size={14} /> {success}
+          </p>
+        )}
 
-        <button
-          onClick={handleSavePrefs}
-          disabled={prefSaving}
-          className="mt-5 rounded-lg bg-plum px-4 py-2 text-sm font-semibold text-white hover:bg-plum/90 disabled:opacity-60 transition"
-        >
-          {prefSaving ? "Saving…" : "Save preferences"}
-        </button>
-      </section>
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" size="sm" disabled={saving}>
+            {saving ? 'Saving...' : 'Save Preferences'}
+          </Button>
+        </div>
+      </form>
+
+      <div className="rounded-xl border border-border-subtle bg-obsidian-850 p-6 shadow-panel space-y-3">
+        <div className="flex items-center gap-2">
+          <Lock size={16} className="text-cyber" />
+          <h2 className="text-sm font-semibold text-white">Security Policy</h2>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+          <div className="rounded-lg border border-border-subtle bg-obsidian-900/70 p-3">
+            <p className="text-slate-500">Authentication</p>
+            <p className="mt-1 font-medium text-slate-200">HTTP-Only Session + BCrypt</p>
+          </div>
+          <div className="rounded-lg border border-border-subtle bg-obsidian-900/70 p-3">
+            <p className="text-slate-500">CSRF Protection</p>
+            <p className="mt-1 font-medium text-emerald-400">Double-Submit Cookie Active</p>
+          </div>
+          <div className="rounded-lg border border-border-subtle bg-obsidian-900/70 p-3">
+            <p className="text-slate-500">Auth Rate Limiting</p>
+            <p className="mt-1 font-medium text-slate-200">Enabled (Login &amp; Register)</p>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

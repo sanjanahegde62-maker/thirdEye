@@ -31,3 +31,16 @@ export const importProject = (name, repositoryUrl, description = null) => {
         body: { name, repositoryUrl, description },
     })
 }
+
+export const updateProject = (id, payload) => {
+    return apiRequest(`/api/projects/${id}`, {
+        method: 'PATCH',
+        body: payload,
+    })
+}
+
+export const deleteProject = (id) => {
+    return apiRequest(`/api/projects/${id}`, {
+        method: 'DELETE',
+    })
+}

@@ -1,262 +1,315 @@
-import { useState, useEffect } from 'react'
-import { useOutletContext } from 'react-router-dom'
-import { FileCode2, Plus, Minus, FilePlus } from 'lucide-react'
-import { createReview, getReviewsByProject } from '../services/api/reviews'
+import { useState, useEffect, useCallback } from 'react'
+import { useOutletContext, useNavigate } from 'react-router-dom'
+import {
+  GitPullRequest,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  Loader2,
+  FileCode2,
+  Sparkles,
+} from 'lucide-react'
+import Button from '../components/Button'
+import { StatusBadge } from '../components/SeverityBadge'
+import { createReview, getReviewsByProject, triggerAnalysis } from '../services/api/reviews'
 
-const lineStyle = {
-  add: 'bg-plum-50/70 border-l-2 border-plum/40',
-  del: 'bg-terracotta-soft/40 border-l-2 border-terracotta/50',
-  context: 'border-l-2 border-transparent',
-}
-
-const marker = { add: '+', del: '−', context: '' }
-const markerColor = {
-  add: 'text-plum',
-  del: 'text-terracotta-deep',
-  context: 'text-plum/25',
-}
+const SAMPLE_DIFF = `diff --git a/src/main/java/com/acme/UserDao.java b/src/main/java/com/acme/UserDao.java
+index 3a1b2c..8f9d0e 100644
+--- a/src/main/java/com/acme/UserDao.java
++++ b/src/main/java/com/acme/UserDao.java
+@@ -12,4 +12,7 @@ public class UserDao {
++    private static final String DB_PASSWORD = "hardcoded-prod-secret";
++    public User findByEmail(Connection conn, String email) throws SQLException {
++        String sql = "SELECT * FROM users WHERE email = '" + email + "'";
++        return conn.createStatement().executeQuery(sql);
++    }
+ }`
 
 export default function CodeDiff() {
   const { activeProject } = useOutletContext()
+  const navigate = useNavigate()
 
   const [reviews, setReviews] = useState([])
   const [selectedReview, setSelectedReview] = useState(null)
-  const [selected, setSelected] = useState('')
   const [title, setTitle] = useState('')
   const [codeDiff, setCodeDiff] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [rerunningId, setRerunningId] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  useEffect(() => {
+  const loadReviews = useCallback(async () => {
     if (!activeProject?.id) return
-
-    const loadReviews = async () => {
-      setLoading(true)
-      setError('')
-      setSelectedReview(null)
-      setSelected('')
-      setSuccess('')
-
-      try {
-        const data = await getReviewsByProject(activeProject.id)
-        setReviews(data)
-
-        if (data.length > 0) {
-          setSelectedReview(data[0])
-          setSelected(data[0].title)
-          setTitle(data[0].title)
-          setCodeDiff(data[0].codeDiff || '')
-        } else {
-          setTitle('')
-          setCodeDiff('')
+    try {
+      const data = await getReviewsByProject(activeProject.id)
+      const list = Array.isArray(data) ? [...data].sort((a, b) => b.id - a.id) : []
+      setReviews(list)
+      setSelectedReview((prev) => {
+        if (prev) {
+          const match = list.find((r) => r.id === prev.id)
+          if (match) return match
         }
-      } catch (err) {
-        setError(err.message || 'Failed to load reviews')
-      } finally {
-        setLoading(false)
-      }
+        return list[0] ?? null
+      })
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Failed to load reviews.')
+    } finally {
+      setLoading(false)
     }
-
-    loadReviews()
   }, [activeProject?.id])
+
+  useEffect(() => {
+    setLoading(true)
+    setSelectedReview(null)
+    loadReviews()
+  }, [loadReviews])
+
+  useEffect(() => {
+    const hasActive = reviews.some((r) => r.status === 'PENDING' || r.status === 'ANALYZING')
+    if (!hasActive) return
+    const id = setInterval(loadReviews, 2500)
+    return () => clearInterval(id)
+  }, [reviews, loadReviews])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setError('')
+    setSuccess('')
 
-    if (!activeProject?.id || !title.trim() || !codeDiff.trim()) {
-      setError('Please enter a review title and code diff.')
+    if (!activeProject?.id) return
+    if (!title.trim() || !codeDiff.trim()) {
+      setError('Review title and code diff are required.')
       return
     }
 
     setSubmitting(true)
-    setError('')
-    setSuccess('')
-
     try {
-      const review = await createReview(activeProject.id, {
+      const lines = codeDiff.split('\n')
+      const linesAdded = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
+      const linesRemoved = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
+      const fileHeaders = lines.filter((l) => l.startsWith('diff --git')).length
+
+      const created = await createReview(activeProject.id, {
         title: title.trim(),
         codeDiff,
-        filesChanged: 1,
-        linesAdded: codeDiff.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++')).length,
-        linesRemoved: codeDiff.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---')).length,
+        filesChanged: Math.max(1, fileHeaders),
+        linesAdded,
+        linesRemoved,
         commits: 1,
       })
-
-      setReviews(prev => [review, ...prev])
-      setSelectedReview(review)
-      setSelected(review.title)
-      setSuccess(`Review created successfully. Review ID: ${review.id}`)
+      setReviews((prev) => [created, ...prev])
+      setSelectedReview(created)
+      setTitle('')
+      setCodeDiff('')
+      setSuccess(`Review #${created.id} submitted and queued for static analysis.`)
     } catch (err) {
-      setError(err.message || 'Failed to create review')
+      setError(err.message || 'Failed to submit code review.')
     } finally {
       setSubmitting(false)
     }
   }
 
-  if (!activeProject) {
-    return <p className="text-plum/60">Select a project to continue.</p>
+  const handleRerun = async (reviewId) => {
+    setRerunningId(reviewId)
+    setError('')
+    try {
+      const updated = await triggerAnalysis(reviewId)
+      setReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      if (selectedReview?.id === updated.id) setSelectedReview(updated)
+    } catch (err) {
+      setError(err.message || 'Failed to trigger analysis.')
+    } finally {
+      setRerunningId(null)
+    }
   }
 
+  const diffLines = (selectedReview?.codeDiff || '').split('\n')
+
   return (
-      <div className="mx-auto flex max-w-6xl flex-col gap-6">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl font-semibold text-plum">
-            Code diff
-          </h1>
-          <p className="mt-1 text-sm text-plum/60">
-            {activeProject.name}
+          <h1 className="text-xl font-semibold text-white">Code Reviews</h1>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Submit diffs for static security scanning in{' '}
+            <span className="text-slate-200 font-medium">{activeProject?.name}</span>.
           </p>
         </div>
-
-        <form
-            onSubmit={handleSubmit}
-            className="flex flex-col gap-4 rounded-xl2 border border-sand-line bg-ivory-card p-5 shadow-soft"
+        <Button
+          variant="outline"
+          size="sm"
+          icon={Sparkles}
+          onClick={() => {
+            setTitle('Audit UserDao SQL query & credential handling')
+            setCodeDiff(SAMPLE_DIFF)
+          }}
         >
-          <h2 className="font-serif text-lg font-semibold text-plum">
-            Submit code for review
-          </h2>
+          Load Sample Diff
+        </Button>
+      </div>
 
-          <input
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              placeholder="Review title"
-              className="rounded-lg border border-sand-line bg-ivory px-4 py-3 text-sm text-plum outline-none focus:border-plum/40"
-              required
-          />
+      {/* Submit new review */}
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-xl border border-border-subtle bg-obsidian-850 p-5 shadow-panel space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-white">Submit New Code Diff</h2>
+          <span className="text-[11px] text-slate-500">Rules: SQLI-001 · CRED-001 · EXEC-001 · DESER-001</span>
+        </div>
 
-          <textarea
-              value={codeDiff}
-              onChange={e => setCodeDiff(e.target.value)}
-              placeholder="Paste your code diff here..."
-              rows={10}
-              className="w-full resize-y rounded-lg border border-sand-line bg-ivory px-4 py-3 font-mono text-sm text-plum outline-none focus:border-plum/40"
-              required
-          />
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Review title (e.g. Fix auth token validation in AuthController)"
+          maxLength={255}
+          required
+          className="w-full rounded-lg border border-border bg-obsidian-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-cyber"
+        />
 
-          <button
-              type="submit"
-              disabled={submitting}
-              className="w-fit rounded-lg bg-plum px-5 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {submitting ? 'Submitting...' : 'Submit for review'}
-          </button>
+        <textarea
+          value={codeDiff}
+          onChange={(e) => setCodeDiff(e.target.value)}
+          placeholder="Paste unified git diff or raw code changes here..."
+          rows={7}
+          required
+          className="w-full resize-y rounded-lg border border-border bg-obsidian-900 px-3.5 py-3 font-mono text-xs text-slate-200 placeholder-slate-500 outline-none focus:border-cyber"
+        />
 
-          {error && (
-              <p className="text-sm text-terracotta-deep">{error}</p>
-          )}
+        {error && (
+          <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            {error}
+          </p>
+        )}
+        {success && (
+          <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+            {success}
+          </p>
+        )}
 
-          {success && (
-              <p className="text-sm text-plum">{success}</p>
-          )}
-        </form>
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" size="sm" icon={Play} disabled={submitting}>
+            {submitting ? 'Submitting...' : 'Submit & Analyze'}
+          </Button>
+        </div>
+      </form>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
-          <div className="h-fit overflow-hidden rounded-xl2 border border-sand-line bg-ivory-card shadow-soft">
-            <div className="border-b border-sand-line px-4 py-3 text-xs font-medium text-plum/50">
-              Reviews
-            </div>
-
-            {loading ? (
-                <p className="p-4 text-sm text-plum/60">Loading reviews...</p>
-            ) : reviews.length === 0 ? (
-                <p className="p-4 text-sm text-plum/60">
-                  No reviews yet. Submit a code diff to get started.
-                </p>
-            ) : (
-                <div className="flex flex-col">
-                  {reviews.map(review => (
-                      <button
-                          key={review.id}
-                          onClick={() => {
-                            setSelectedReview(review)
-                            setSelected(review.title)
-                            setTitle(review.title)
-                            setCodeDiff(review.codeDiff || '')
-                            setSuccess('')
-                            setError('')
-                          }}
-                          className={`flex items-center gap-2.5 border-b border-sand-line/70 px-4 py-3 text-left transition-colors last:border-b-0 ${
-                              selectedReview?.id === review.id
-                                  ? 'bg-sand/50'
-                                  : 'hover:bg-sand/25'
-                          }`}
-                      >
-                        <FileCode2
-                            size={15}
-                            className="shrink-0 text-plum/50"
-                        />
-
-                        <span className="min-w-0 flex-1 truncate text-xs text-plum">
-                    {review.title}
-                  </span>
-
-                        <span className="text-[10px] text-plum/50">
-                    #{review.id}
-                  </span>
-                      </button>
-                  ))}
-                </div>
-            )}
+      {/* Reviews list + Diff inspector */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left: reviews list */}
+        <div className="lg:col-span-5 rounded-xl border border-border-subtle bg-obsidian-850 shadow-panel overflow-hidden flex flex-col">
+          <div className="border-b border-border-subtle px-4 py-3 flex items-center justify-between">
+            <span className="text-xs font-semibold text-white">Project Reviews ({reviews.length})</span>
+            {loading && <Loader2 size={14} className="animate-spin text-cyber" />}
           </div>
-
-          <div className="overflow-hidden rounded-xl2 border border-sand-line bg-ivory-card shadow-soft">
-            <div className="flex items-center justify-between border-b border-sand-line bg-peach-soft/60 px-5 py-3">
-            <span className="font-mono text-sm text-plum">
-              {selected || 'No review selected'}
-            </span>
-
-              {selectedReview && (
-                  <span className="rounded-full bg-sand px-3 py-1 text-xs text-plum">
-                {selectedReview.status}
-              </span>
-              )}
-            </div>
-
-            {selectedReview ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse font-mono text-[13px]">
-                    <tbody>
-                    {selectedReview.codeDiff
-                        ?.split('\n')
-                        .map((text, i) => {
-                          const type = text.startsWith('+')
-                              ? 'add'
-                              : text.startsWith('-')
-                                  ? 'del'
-                                  : 'context'
-
-                          return (
-                              <tr key={i} className={lineStyle[type]}>
-                                <td className="w-10 select-none px-2 py-0.5 text-right text-plum/30">
-                                  {type === 'del' ? i + 1 : ''}
-                                </td>
-
-                                <td className="w-10 select-none px-2 py-0.5 text-right text-plum/30">
-                                  {type === 'add' ? i + 1 : ''}
-                                </td>
-
-                                <td className={`w-5 select-none py-0.5 text-center font-semibold ${markerColor[type]}`}>
-                                  {marker[type]}
-                                </td>
-
-                                <td className="whitespace-pre px-3 py-0.5 text-plum/90">
-                                  {text || '\u00A0'}
-                                </td>
-                              </tr>
-                          )
-                        })}
-                    </tbody>
-                  </table>
-                </div>
+          <div className="divide-y divide-border-subtle max-h-[460px] overflow-y-auto">
+            {reviews.length === 0 ? (
+              <div className="px-4 py-10 text-center text-xs text-slate-400">
+                No reviews for this project yet.
+              </div>
             ) : (
-                <div className="p-6 text-sm text-plum/50">
-                  Submit a code diff or select an existing review.
-                </div>
+              reviews.map((r) => {
+                const selected = selectedReview?.id === r.id
+                return (
+                  <button
+                    key={r.id}
+                    onClick={() => setSelectedReview(r)}
+                    className={`w-full px-4 py-3.5 text-left transition-colors ${
+                      selected ? 'bg-cyber/10 border-l-2 border-l-cyber' : 'hover:bg-obsidian-800/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-slate-500">#{r.id}</span>
+                      <StatusBadge status={r.status} />
+                    </div>
+                    <p className="mt-1 text-xs font-medium text-white line-clamp-1">{r.title}</p>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+                      <span>
+                        {r.filesChanged}f · <span className="text-emerald-400">+{r.linesAdded}</span>{' '}
+                        <span className="text-red-400">-{r.linesRemoved}</span>
+                      </span>
+                      <span>{r.progress ?? 0}%</span>
+                    </div>
+                  </button>
+                )
+              })
             )}
           </div>
         </div>
+
+        {/* Right: selected review diff */}
+        <div className="lg:col-span-7 rounded-xl border border-border-subtle bg-obsidian-850 shadow-panel overflow-hidden flex flex-col">
+          {!selectedReview ? (
+            <div className="flex flex-1 flex-col items-center justify-center py-16 text-center px-6">
+              <GitPullRequest size={24} className="text-slate-600" />
+              <p className="mt-2 text-xs text-slate-400">Select a review to inspect its diff and actions.</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-5 py-3.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <FileCode2 size={15} className="text-cyber shrink-0" />
+                    <h3 className="text-sm font-semibold text-white truncate">{selectedReview.title}</h3>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-400 font-mono">
+                    Review #{selectedReview.id} · Status: {selectedReview.status} ({selectedReview.progress ?? 0}%)
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={RefreshCw}
+                    disabled={rerunningId === selectedReview.id}
+                    onClick={() => handleRerun(selectedReview.id)}
+                  >
+                    Re-run
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={ShieldAlert}
+                    onClick={() => navigate('/dashboard/findings')}
+                  >
+                    Findings
+                  </Button>
+                </div>
+              </div>
+
+              <div className="max-h-[420px] overflow-auto bg-obsidian-950/70 p-4 font-mono text-xs leading-relaxed">
+                {diffLines.map((line, idx) => {
+                  const isAdd = line.startsWith('+') && !line.startsWith('+++')
+                  const isDel = line.startsWith('-') && !line.startsWith('---')
+                  const isMeta = line.startsWith('diff ') || line.startsWith('@@') || line.startsWith('+++') || line.startsWith('---')
+                  return (
+                    <div
+                      key={idx}
+                      className={`flex gap-3 px-2 py-0.5 rounded-sm ${
+                        isAdd
+                          ? 'bg-emerald-500/10 text-emerald-300'
+                          : isDel
+                          ? 'bg-red-500/10 text-red-300'
+                          : isMeta
+                          ? 'text-cyber/80'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      <span className="w-8 shrink-0 select-none text-right text-slate-600 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <span className="whitespace-pre-wrap break-all">{line || ' '}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
       </div>
+    </div>
   )
 }

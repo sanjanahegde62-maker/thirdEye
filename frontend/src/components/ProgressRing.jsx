@@ -1,7 +1,22 @@
-export default function ProgressRing({ progress = 0, size = 96, stroke = 8, label, sub }) {
+export default function ProgressRing({
+  progress = 0,
+  size = 96,
+  stroke = 7,
+  label,
+  sub,
+  tone = 'cyber',
+}) {
   const radius = (size - stroke) / 2
   const circumference = 2 * Math.PI * radius
-  const offset = circumference - (progress / 100) * circumference
+  const clamped = Math.max(0, Math.min(100, progress))
+  const offset = circumference - (clamped / 100) * circumference
+
+  const strokeColor = {
+    cyber: '#38BDF8',
+    critical: '#EF4444',
+    high: '#F97316',
+    success: '#10B981',
+  }[tone] || '#38BDF8'
 
   return (
     <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
@@ -11,7 +26,7 @@ export default function ProgressRing({ progress = 0, size = 96, stroke = 8, labe
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#EFE1C6"
+          stroke="#1E2738"
           strokeWidth={stroke}
         />
         <circle
@@ -19,17 +34,19 @@ export default function ProgressRing({ progress = 0, size = 96, stroke = 8, labe
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#33233F"
+          stroke={strokeColor}
           strokeWidth={stroke}
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           strokeLinecap="round"
-          style={{ transition: 'stroke-dashoffset 0.6s ease' }}
+          className="transition-all duration-500 ease-out"
         />
       </svg>
-      <div className="absolute flex flex-col items-center">
-        <span className="font-serif text-xl font-semibold text-plum">{label ?? `${progress}%`}</span>
-        {sub && <span className="text-[11px] text-plum/60">{sub}</span>}
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="text-lg font-semibold tabular-nums text-slate-100 leading-none">
+          {label ?? `${clamped}%`}
+        </span>
+        {sub && <span className="mt-1 text-[10px] font-medium uppercase tracking-wider text-slate-400">{sub}</span>}
       </div>
     </div>
   )

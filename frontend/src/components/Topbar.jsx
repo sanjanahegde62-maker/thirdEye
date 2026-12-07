@@ -1,12 +1,28 @@
-﻿import { useState, useRef, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ChevronDown, GitBranch, Check, Bell, User, Settings, LogOut, Loader2, CheckCheck, Plus } from 'lucide-react'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
+import {
+  ChevronDown,
+  GitBranch,
+  Check,
+  Bell,
+  User,
+  Settings,
+  LogOut,
+  Loader2,
+  CheckCheck,
+  Plus,
+  Menu,
+  ChevronRight,
+  Home,
+} from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
-import { getNotifications, getNotificationSummary, markNotificationRead, markAllNotificationsRead } from '../services/api/notifications'
+import {
+  getNotifications,
+  getNotificationSummary,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from '../services/api/notifications'
 
-// -- helpers ------------------------------------------------------------------
-
-/** Derive two-character initials from a name string. */
 function initials(name) {
   if (!name) return '?'
   const parts = name.trim().split(/\s+/)
@@ -14,44 +30,56 @@ function initials(name) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-/** Friendly relative timestamp. */
 function timeAgo(isoString) {
   if (!isoString) return ''
   const diff = Date.now() - new Date(isoString).getTime()
-  const mins  = Math.floor(diff / 60_000)
+  const mins = Math.floor(diff / 60_000)
   const hours = Math.floor(diff / 3_600_000)
-  const days  = Math.floor(diff / 86_400_000)
-  if (mins  < 1)  return 'just now'
-  if (mins  < 60) return `${mins}m ago`
+  const days = Math.floor(diff / 86_400_000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins}m ago`
   if (hours < 24) return `${hours}h ago`
   return `${days}d ago`
 }
 
-const EVENT_LABELS = {
-  REVIEW_COMPLETED: 'Review completed',
-  NEW_FINDINGS:     'New findings',
-  TESTS_GENERATED:  'Tests generated',
-  GENERAL:          'Notice',
+const ROUTE_TITLES = {
+  overview: 'Dashboard',
+  projects: 'Projects',
+  reviews: 'Code Reviews',
+  diff: 'Code Reviews',
+  findings: 'All Findings',
+  report: 'Reports',
+  tests: 'Generated Tests',
+  bob: 'IBM Bob MCP',
+  notifications: 'Notifications',
+  profile: 'Profile',
+  settings: 'Settings',
 }
 
-// -- Component ----------------------------------------------------------------
-
-export default function Topbar({ projects = [], activeProject, setActiveProject, onNewProject }) {
-  const navigate         = useNavigate()
+export default function Topbar({
+  projects = [],
+  activeProject,
+  setActiveProject,
+  onNewProject,
+  onOpenMobileNav,
+  unreadCount = 0,
+  onUnreadChange,
+}) {
+  const navigate = useNavigate()
+  const location = useLocation()
   const { user, logout } = useAuth()
 
   const [activeMenu, setActiveMenu] = useState(null)
+  const [notifications, setNotifications] = useState([])
+  const [notifLoading, setNotifLoading] = useState(false)
 
-  // Notification state
-  const [notifications,  setNotifications]  = useState([])
-  const [unreadCount,    setUnreadCount]    = useState(0)
-  const [notifLoading,   setNotifLoading]   = useState(false)
-
-  const projectRef      = useRef(null)
+  const projectRef = useRef(null)
   const notificationsRef = useRef(null)
-  const profileRef      = useRef(null)
+  const profileRef = useRef(null)
 
-  // -- load / refresh notifications whenever the panel opens -----------------
+  const segment = location.pathname.split('/').filter(Boolean).pop() || 'overview'
+  const pageTitle = ROUTE_TITLES[segment] || 'Dashboard'
+
   const loadNotifications = useCallback(async () => {
     setNotifLoading(true)
     try {
@@ -60,37 +88,28 @@ export default function Topbar({ projects = [], activeProject, setActiveProject,
         getNotificationSummary(),
       ])
       setNotifications(list || [])
-      setUnreadCount(summary?.unread ?? 0)
+      onUnreadChange?.(summary?.unread ?? 0)
     } catch {
-      // silently skip — don't block the UI
+      // silent
     } finally {
       setNotifLoading(false)
     }
-  }, [])
+  }, [onUnreadChange])
 
   useEffect(() => {
     if (activeMenu === 'notifications') loadNotifications()
   }, [activeMenu, loadNotifications])
 
-  // Poll unread count every 30 s even when the panel is closed
-  useEffect(() => {
-    const tick = () =>
-      getNotificationSummary()
-        .then(s => setUnreadCount(s?.unread ?? 0))
-        .catch(() => {})
-    tick()
-    const id = setInterval(tick, 30_000)
-    return () => clearInterval(id)
-  }, [])
-
-  // -- click-outside / Escape to close --------------------------------------
   useEffect(() => {
     const onDown = (e) => {
-      const inside = [projectRef, notificationsRef, profileRef]
-        .some(r => r.current?.contains(e.target))
+      const inside = [projectRef, notificationsRef, profileRef].some((r) =>
+        r.current?.contains(e.target)
+      )
       if (!inside) setActiveMenu(null)
     }
-    const onKey = (e) => { if (e.key === 'Escape') setActiveMenu(null) }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setActiveMenu(null)
+    }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
@@ -99,228 +118,268 @@ export default function Topbar({ projects = [], activeProject, setActiveProject,
     }
   }, [])
 
-  // -- mark a single notification read --------------------------------------
   const handleMarkRead = async (id) => {
     try {
       const updated = await markNotificationRead(id)
-      setNotifications(prev => prev.map(n => n.id === id ? updated : n))
-      setUnreadCount(c => Math.max(0, c - 1))
-    } catch { /* ignore */ }
+      setNotifications((prev) => prev.map((n) => (n.id === id ? updated : n)))
+      onUnreadChange?.(Math.max(0, unreadCount - 1))
+    } catch {
+      // ignore
+    }
   }
 
-  // -- mark all read ---------------------------------------------------------
   const handleMarkAllRead = async () => {
     try {
       const summary = await markAllNotificationsRead()
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })))
-      setUnreadCount(summary?.unread ?? 0)
-    } catch { /* ignore */ }
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+      onUnreadChange?.(summary?.unread ?? 0)
+    } catch {
+      // ignore
+    }
   }
 
-  // -- logout ----------------------------------------------------------------
   const handleLogout = async () => {
     setActiveMenu(null)
     await logout()
-    navigate('/login', { replace: true })
+    navigate('/login')
   }
 
-  // -- render ----------------------------------------------------------------
-  const displayName    = user?.fullName || 'ThirdEye User'
-  const displayEmail   = user?.email   || ''
-  const displayInitials = initials(displayName)
+  const toggle = (name) => setActiveMenu((m) => (m === name ? null : name))
 
   return (
-    <header className="flex items-center justify-between gap-4 border-b border-sand-line bg-peach-soft px-6 py-3.5">
-
-      {/* Project selector */}
-      <div className="relative" ref={projectRef}>
+    <header
+      data-topbar
+      className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-obsidian-900/95 px-4 md:px-6"
+    >
+      {/* Left: mobile menu + breadcrumb + project switcher */}
+      <div className="flex items-center gap-3 min-w-0">
         <button
-          onClick={() => setActiveMenu(m => m === 'project' ? null : 'project')}
-          aria-expanded={activeMenu === 'project'}
-          aria-haspopup="menu"
-          className="flex items-center gap-3 rounded-xl border border-sand-line bg-ivory-card px-3.5 py-2 shadow-soft hover:border-plum/30 transition-colors"
+          onClick={onOpenMobileNav}
+          aria-label="Open navigation"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-obsidian-850 text-slate-300 hover:bg-obsidian-800 md:hidden"
         >
-          <div className="flex flex-col items-start leading-tight">
-            <span className="font-serif text-sm font-semibold text-plum">{activeProject.name}</span>
-            <span className="flex items-center gap-1 text-xs text-plum/55">
-              <GitBranch size={11} />
-              {activeProject.repositoryUrl ? 'Repository connected' : 'Repository not configured'}
-            </span>
-          </div>
-          <ChevronDown size={16} className={`text-plum/50 transition-transform ${activeMenu === 'project' ? 'rotate-180' : ''}`} />
+          <Menu size={16} />
         </button>
 
-        {activeMenu === 'project' && (
-          <div role="menu" className="absolute left-0 top-full z-20 mt-2 w-80 overflow-hidden rounded-xl border border-sand-line bg-ivory-card shadow-lifted">
-            <div className="px-4 py-2.5 text-xs font-medium text-plum/50 border-b border-sand-line">Switch project</div>
-            {projects.map(p => (
-              <button key={p.id} role="menuitem"
-                onClick={() => { setActiveProject(p); setActiveMenu(null) }}
-                className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-sand/40 transition-colors"
-              >
-                <div className="flex flex-col">
-                  <span className="text-sm font-medium text-plum">{p.name}</span>
-                  <span className="text-xs text-plum/55">{p.repositoryUrl || 'Repository not configured'}</span>
-                </div>
-                {p.id === activeProject.id && <Check size={16} className="text-coral" />}
-              </button>
-            ))}
-            {onNewProject && (
-              <button role="menuitem"
-                onClick={() => { setActiveMenu(null); onNewProject() }}
-                className="flex w-full items-center gap-2.5 border-t border-sand-line px-4 py-3 text-left text-sm font-medium text-plum/60 transition-colors hover:bg-sand/40 hover:text-plum"
-              >
-                <Plus size={14} />
-                New project
-              </button>
-            )}
-          </div>
-        )}
+        <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-400 whitespace-nowrap shrink-0">
+          <Home size={13} className="text-slate-500" />
+          <span>Home</span>
+          <ChevronRight size={13} className="text-slate-600" />
+          <span className="font-medium text-slate-200">{pageTitle}</span>
+        </div>
+
+        {/* Project switcher */}
+        <div ref={projectRef} className="relative min-w-0 lg:ml-2">
+          <button
+            onClick={() => toggle('project')}
+            aria-label="Switch active project"
+            className="flex items-center gap-2 rounded-lg border border-border bg-obsidian-850 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-border-strong hover:bg-obsidian-800 transition-colors max-w-[170px] sm:max-w-[220px]"
+          >
+            <GitBranch size={13} className="shrink-0 text-cyber" />
+            <span className="truncate">{activeProject?.name ?? 'Select project'}</span>
+            <ChevronDown
+              size={13}
+              className={`shrink-0 text-slate-400 transition-transform ${
+                activeMenu === 'project' ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {activeMenu === 'project' && (
+            <div className="absolute left-0 top-full z-40 mt-2 w-72 rounded-xl border border-border bg-obsidian-850 p-1.5 shadow-elevated">
+              <p className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Active Workspace Project
+              </p>
+              <div className="max-h-56 overflow-y-auto space-y-0.5">
+                {projects.length === 0 ? (
+                  <p className="px-2.5 py-2 text-xs text-slate-400">No projects yet</p>
+                ) : (
+                  projects.map((p) => {
+                    const isSelected = p.id === activeProject?.id
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => {
+                          setActiveProject(p)
+                          setActiveMenu(null)
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                          isSelected
+                            ? 'bg-cyber/10 text-cyber font-medium'
+                            : 'text-slate-300 hover:bg-obsidian-800'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate">{p.name}</p>
+                          {p.repositoryUrl && (
+                            <p className="truncate text-[11px] text-slate-500">{p.repositoryUrl}</p>
+                          )}
+                        </div>
+                        {isSelected && <Check size={13} className="shrink-0 text-cyber" />}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+              <div className="mt-1 border-t border-border-subtle pt-1">
+                <button
+                  onClick={() => {
+                    setActiveMenu(null)
+                    onNewProject?.()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-cyber hover:bg-cyber/10 transition-colors"
+                >
+                  <Plus size={14} />
+                  New project
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right-side controls */}
-      <div className="flex items-center gap-3">
-
-        {/* -- Notifications bell -- */}
-        <div className="relative" ref={notificationsRef}>
+      {/* Right: notifications + user profile */}
+      <div className="flex items-center gap-2">
+        {/* Notifications bell */}
+        <div ref={notificationsRef} className="relative">
           <button
-            onClick={() => setActiveMenu(m => m === 'notifications' ? null : 'notifications')}
-            aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
-            aria-expanded={activeMenu === 'notifications'}
-            aria-haspopup="dialog"
-            className="relative flex h-9 w-9 items-center justify-center rounded-full border border-sand-line bg-ivory-card text-plum/60 transition-colors hover:text-plum"
+            onClick={() => toggle('notifications')}
+            aria-label="Notifications"
+            className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-obsidian-850 text-slate-300 hover:bg-obsidian-800 hover:text-white transition-colors"
           >
-            <Bell size={16} />
+            <Bell size={15} />
             {unreadCount > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-coral text-[9px] font-bold text-white">
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white tabular-nums">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
           </button>
 
           {activeMenu === 'notifications' && (
-            <div role="dialog" aria-label="Notifications"
-              className="absolute right-0 top-full z-20 mt-2 w-96 overflow-hidden rounded-xl border border-sand-line bg-ivory-card shadow-lifted"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between border-b border-sand-line px-4 py-3">
-                <div>
-                  <p className="text-sm font-semibold text-plum">Notifications</p>
+            <div className="absolute right-0 top-full z-40 mt-2 w-80 sm:w-96 rounded-xl border border-border bg-obsidian-850 shadow-elevated overflow-hidden">
+              <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-100">Notifications</span>
                   {unreadCount > 0 && (
-                    <p className="mt-0.5 text-xs text-plum/50">{unreadCount} unread</p>
+                    <span className="rounded-full bg-cyber/15 px-2 py-0.5 text-[10px] font-semibold text-cyber">
+                      {unreadCount} unread
+                    </span>
                   )}
                 </div>
                 {unreadCount > 0 && (
-                  <button onClick={handleMarkAllRead}
-                    className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-plum/60 hover:bg-sand/60 hover:text-plum transition-colors"
-                    title="Mark all as read"
+                  <button
+                    onClick={handleMarkAllRead}
+                    className="flex items-center gap-1 text-[11px] font-medium text-cyber hover:underline"
                   >
-                    <CheckCheck size={13} /> Mark all read
+                    <CheckCheck size={12} /> Mark all read
                   </button>
                 )}
               </div>
 
-              {/* Body */}
-              <div className="max-h-80 overflow-y-auto divide-y divide-sand-line">
+              <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle">
                 {notifLoading ? (
                   <div className="flex items-center justify-center py-8">
-                    <Loader2 size={18} className="animate-spin text-plum/40" />
+                    <Loader2 size={18} className="animate-spin text-slate-400" />
                   </div>
                 ) : notifications.length === 0 ? (
-                  <div className="px-4 py-8 text-center">
-                    <Bell size={22} className="mx-auto mb-2 text-plum/20" />
-                    <p className="text-sm font-medium text-plum/50">No notifications yet</p>
-                    <p className="mt-1 text-xs text-plum/35">
-                      Notifications appear here when reviews complete, findings are detected,
-                      or tests are generated.
-                    </p>
+                  <div className="px-4 py-8 text-center text-xs text-slate-400">
+                    No notifications yet.
                   </div>
                 ) : (
-                  notifications.map(n => (
-                    <div key={n.id}
-                      className={`px-4 py-3 transition-colors ${n.read ? 'opacity-60' : 'bg-plum/[0.02]'}`}
+                  notifications.slice(0, 6).map((n) => (
+                    <button
+                      key={n.id}
+                      onClick={() => !n.read && handleMarkRead(n.id)}
+                      className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-obsidian-800 ${
+                        !n.read ? 'bg-cyber/[0.04]' : ''
+                      }`}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            {!n.read && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-coral" />}
-                            <p className="text-xs font-semibold text-coral-deep truncate">
-                              {EVENT_LABELS[n.eventType] || n.eventType}
-                            </p>
-                          </div>
-                          <p className="mt-0.5 text-sm text-plum leading-snug">{n.title}</p>
-                          <p className="mt-0.5 text-xs text-plum/55 leading-snug">{n.message}</p>
-                          <p className="mt-1 text-[10px] text-plum/35">{timeAgo(n.createdAt)}</p>
-                        </div>
-                        {!n.read && (
-                          <button onClick={() => handleMarkRead(n.id)}
-                            className="shrink-0 rounded-md px-2 py-1 text-[10px] font-medium text-plum/50 hover:bg-sand/60 hover:text-plum transition-colors"
-                            title="Mark as read"
-                          >
-                            Read
-                          </button>
-                        )}
+                      <span
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                          n.read ? 'bg-transparent' : 'bg-cyber'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-slate-200 truncate">{n.title}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">{n.message}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">{timeAgo(n.createdAt)}</p>
                       </div>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
+
+              <div className="border-t border-border-subtle bg-obsidian-900/60 px-4 py-2.5 text-center">
+                <button
+                  onClick={() => {
+                    setActiveMenu(null)
+                    navigate('/dashboard/notifications')
+                  }}
+                  className="text-xs font-medium text-cyber hover:underline"
+                >
+                  View all notifications
+                </button>
+              </div>
             </div>
           )}
         </div>
 
-        {/* -- Profile avatar -- */}
-        <div className="relative" ref={profileRef}>
+        {/* User profile menu */}
+        <div ref={profileRef} className="relative">
           <button
-            onClick={() => setActiveMenu(m => m === 'profile' ? null : 'profile')}
-            aria-label={`${displayName} — profile`}
-            aria-expanded={activeMenu === 'profile'}
-            aria-haspopup="dialog"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-plum font-serif text-sm font-semibold text-ivory-100 transition-colors hover:bg-plum/90"
+            onClick={() => toggle('profile')}
+            aria-label="Account menu"
+            className="flex items-center gap-2 rounded-lg border border-border-subtle bg-obsidian-850 py-1 pl-1.5 pr-2.5 text-xs hover:bg-obsidian-800 transition-colors"
           >
-            {displayInitials}
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-cyber-indigo/25 text-[11px] font-semibold text-indigo-300">
+              {initials(user?.fullName || user?.email)}
+            </span>
+            <span className="hidden md:inline max-w-[120px] truncate font-medium text-slate-200">
+              {user?.fullName || user?.email || 'Account'}
+            </span>
+            <ChevronDown size={13} className="text-slate-400" />
           </button>
 
           {activeMenu === 'profile' && (
-            <div role="dialog" aria-label="Profile"
-              className="absolute right-0 top-full z-20 mt-2 w-64 rounded-xl border border-sand-line bg-ivory-card shadow-lifted overflow-hidden"
-            >
-              {/* Identity */}
-              <div className="px-4 py-4 border-b border-sand-line">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-plum font-serif text-sm font-semibold text-ivory-100">
-                    {displayInitials}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-plum">{displayName}</p>
-                    {displayEmail && (
-                      <p className="truncate text-xs text-plum/50">{displayEmail}</p>
-                    )}
-                  </div>
-                </div>
+            <div className="absolute right-0 top-full z-40 mt-2 w-56 rounded-xl border border-border bg-obsidian-850 p-1.5 shadow-elevated">
+              <div className="border-b border-border-subtle px-3 py-2">
+                <p className="truncate text-xs font-semibold text-slate-100">
+                  {user?.fullName || 'User'}
+                </p>
+                <p className="truncate text-[11px] text-slate-400">{user?.email}</p>
               </div>
-
-              {/* Actions */}
-              <div className="py-1.5">
+              <div className="py-1">
                 <button
-                  onClick={() => { navigate('/dashboard/settings'); setActiveMenu(null) }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-plum/70 hover:bg-sand/50 hover:text-plum transition-colors"
+                  onClick={() => {
+                    setActiveMenu(null)
+                    navigate('/dashboard/profile')
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-obsidian-800 hover:text-white"
                 >
-                  <Settings size={15} /> Settings
+                  <User size={14} /> Profile
                 </button>
                 <button
-                  onClick={handleLogout}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-plum/70 hover:bg-sand/50 hover:text-plum transition-colors"
+                  onClick={() => {
+                    setActiveMenu(null)
+                    navigate('/dashboard/settings')
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-obsidian-800 hover:text-white"
                 >
-                  <LogOut size={15} /> Log out
+                  <Settings size={14} /> Settings
+                </button>
+              </div>
+              <div className="border-t border-border-subtle pt-1">
+                <button
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-red-400 hover:bg-red-500/10"
+                >
+                  <LogOut size={14} /> Sign out
                 </button>
               </div>
             </div>
           )}
         </div>
-
       </div>
     </header>
   )
 }
-

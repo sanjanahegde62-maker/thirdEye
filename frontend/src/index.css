@@ -4,35 +4,44 @@
 
 html {
   scroll-behavior: smooth;
+  color-scheme: dark;
 }
 
 body {
-  background-color: #FBF3E7;
-  color: #2A2320;
-  font-family: 'Inter', system-ui, sans-serif;
+  background-color: #0B0F17;
+  color: #F1F5F9;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 ::selection {
-  background-color: #FFD9CF;
-  color: #33233F;
+  background-color: rgba(56, 189, 248, 0.25);
+  color: #F8FAFC;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #E4D2AE transparent;
+  scrollbar-color: #263147 transparent;
 }
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 *::-webkit-scrollbar-thumb {
-  background-color: #E4D2AE;
+  background-color: #263147;
   border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #33415C;
 }
 
 :focus-visible {
-  outline: 2px solid #33233F;
+  outline: 2px solid #38BDF8;
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -45,66 +54,31 @@ body {
   }
 }
 
-@keyframes scan {
-  0% { transform: translateY(-100%); }
-  100% { transform: translateY(320%); }
-}
-.animate-scan {
-  animation: scan 3.2s ease-in-out infinite;
-}
-
-@keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(255, 107, 87, 0.35); }
-  70% { box-shadow: 0 0 0 10px rgba(255, 107, 87, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 107, 87, 0); }
-}
-.animate-pulse-ring {
-  animation: pulse-ring 2s ease-out infinite;
-}
-
 /* ── Print / PDF export ──────────────────────────────────────────────────── */
 @media print {
-  /* Hide chrome: sidebar, topbar, nav */
   aside,
   nav,
   header,
   [data-topbar],
-  [data-sidebar] {
+  [data-sidebar],
+  [data-print-hide] {
     display: none !important;
   }
 
   body {
-    background: #fff !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
   }
 
-  /* Unwrap the fixed-height flex shell so content flows naturally */
-  .flex.h-screen,
-  .flex.h-screen > .flex.flex-1.flex-col {
-    display: block !important;
+  .print-reset {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .flex.h-screen.overflow-hidden,
+  main.overflow-y-auto {
     height: auto !important;
     overflow: visible !important;
-  }
-
-  main {
-    overflow: visible !important;
-    padding: 0 !important;
-  }
-
-  /* No shadows on paper; preserve background colours (risk ring, badges) */
-  * {
-    box-shadow: none !important;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-
-  /* Keep cards intact across page breaks */
-  .rounded-xl2,
-  .rounded-xl {
-    break-inside: avoid;
-  }
-
-  /* Hide the Export PDF button while printing */
-  [data-print-hide] {
-    display: none !important;
   }
 }

@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react"
+ï»¿import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react"
 import { login as apiLogin, register as apiRegister, logout as apiLogout, getMe } from "../services/api/auth"
+import { refreshCsrfToken } from "../services/api/client"
 
 const AuthContext = createContext(null)
 
@@ -22,9 +23,12 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  // Restore session on mount — a 401 is expected when not logged in and
+  // Restore session on mount - a 401 is expected when not logged in and
   // is not an error; only genuine network failures are worth logging.
   useEffect(() => {
+    // Prime CSRF token on startup
+    refreshCsrfToken().catch(() => {})
+
     refreshUser()
       .catch((err) => {
         // 401 = not authenticated (normal). Everything else may be a real error.
@@ -39,6 +43,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password) => {
     setError(null)
     await apiLogin(email, password)
+    await refreshCsrfToken().catch(() => {})
     return refreshUser()
   }, [refreshUser])
 
@@ -46,17 +51,18 @@ export function AuthProvider({ children }) {
    * Register a new account.
    *
    * The backend creates an authenticated session as part of registration,
-   * so we only need to call refreshUser() afterwards — no second login call.
+   * so we only need to call refreshUser() afterwards - no second login call.
    * If the backend returns 201 but the session is not set (e.g. an older
    * deployment), we fall back to an explicit login call.
    */
   const register = useCallback(async (fullName, email, password) => {
     setError(null)
     await apiRegister(fullName, email, password)
+    await refreshCsrfToken().catch(() => {})
     try {
       return await refreshUser()
     } catch {
-      // Session was not established by register — fall back to explicit login.
+      // Session was not established by register - fall back to explicit login.
       await apiLogin(email, password)
       return refreshUser()
     }
@@ -66,9 +72,10 @@ export function AuthProvider({ children }) {
     try {
       await apiLogout()
     } catch {
-      // Ignore logout errors — if the session is already gone, that's fine.
+      // Ignore logout errors - if the session is already gone, that's fine.
     }
     setUser(null)
+    await refreshCsrfToken().catch(() => {})
   }, [])
 
   return (

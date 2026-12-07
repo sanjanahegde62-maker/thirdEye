@@ -1,160 +1,169 @@
-﻿import { useState, useEffect, useRef } from 'react'
-import { X, GitBranch, Loader2 } from 'lucide-react'
-import { importProject } from '../services/api/projects'
+import { useState } from 'react'
+import { X, Loader2, FolderPlus, Github } from 'lucide-react'
+import { createProject, importProject } from '../services/api/projects'
 
-/**
- * Modal for creating / importing a project from a GitHub repository URL.
- *
- * Props:
- *   onClose()           - called when the user dismisses the modal (no project created)
- *   onProjectCreated(p) - called with the newly-created Project object
- */
 export default function CreateProjectModal({ onClose, onProjectCreated }) {
-    const [name, setName]       = useState('')
-    const [repoUrl, setRepoUrl] = useState('')
-    const [desc, setDesc]       = useState('')
-    const [error, setError]     = useState('')
-    const [saving, setSaving]   = useState(false)
+  const [mode, setMode] = useState('create') // 'create' | 'import'
+  const [name, setName] = useState('')
+  const [repositoryUrl, setRepositoryUrl] = useState('')
+  const [description, setDescription] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
 
-    const nameRef = useRef(null)
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setError('')
 
-    // Auto-focus the name field when the modal opens
-    useEffect(() => { nameRef.current?.focus() }, [])
-
-    // Close on Escape key
-    useEffect(() => {
-        const handler = (e) => { if (e.key === 'Escape') onClose() }
-        document.addEventListener('keydown', handler)
-        return () => document.removeEventListener('keydown', handler)
-    }, [onClose])
-
-    async function handleSubmit(e) {
-        e.preventDefault()
-        setError('')
-
-        if (!name.trim()) {
-            setError('Project name is required.')
-            nameRef.current?.focus()
-            return
-        }
-        if (!repoUrl.trim()) {
-            setError('GitHub repository URL is required.')
-            return
-        }
-
-        setSaving(true)
-        try {
-            const project = await importProject(name.trim(), repoUrl.trim(), desc.trim() || null)
-            onProjectCreated(project)
-        } catch (err) {
-            setError(err.message || 'Failed to create project. Please try again.')
-        } finally {
-            setSaving(false)
-        }
+    if (!name.trim()) {
+      setError('Project name is required.')
+      return
+    }
+    if (mode === 'import' && !repositoryUrl.trim()) {
+      setError('A GitHub repository HTTPS URL is required to import.')
+      return
     }
 
-    return (
-        <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-plum/20 px-4 backdrop-blur-sm"
-            onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-project-title"
-        >
-            <div className="w-full max-w-lg rounded-xl2 border border-sand-line bg-ivory-card shadow-lifted">
+    setSubmitting(true)
+    try {
+      const project =
+        mode === 'import'
+          ? await importProject(name.trim(), repositoryUrl.trim(), description.trim() || null)
+          : await createProject({
+              name: name.trim(),
+              repositoryUrl: repositoryUrl.trim() || null,
+              description: description.trim() || null,
+              status: 'ACTIVE',
+            })
+      onProjectCreated(project)
+    } catch (err) {
+      setError(err.message || 'Failed to create project.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
-                <div className="flex items-center justify-between border-b border-sand-line px-6 py-4">
-                    <div className="flex items-center gap-2.5">
-                        <GitBranch size={18} className="text-plum/60" />
-                        <h2 id="create-project-title" className="font-serif text-lg font-semibold text-plum">
-                            Import GitHub project
-                        </h2>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        aria-label="Close"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-plum/40 transition-colors hover:bg-sand/60 hover:text-plum"
-                    >
-                        <X size={16} />
-                    </button>
-                </div>
-
-                <form onSubmit={handleSubmit} noValidate>
-                    <div className="space-y-4 px-6 py-5">
-
-                        <div>
-                            <label htmlFor="cp-name" className="block text-sm font-medium text-plum">
-                                Project name
-                            </label>
-                            <input
-                                ref={nameRef}
-                                id="cp-name"
-                                type="text"
-                                value={name}
-                                onChange={e => setName(e.target.value)}
-                                maxLength={160}
-                                placeholder="My Awesome App"
-                                className="mt-1.5 w-full rounded-lg border border-sand-line bg-white px-3 py-2 text-sm text-plum placeholder:text-plum/30 outline-none focus:border-plum/50 focus:ring-1 focus:ring-plum/20"
-                            />
-                        </div>
-
-                        <div>
-                            <label htmlFor="cp-repo" className="block text-sm font-medium text-plum">
-                                GitHub repository URL
-                            </label>
-                            <input
-                                id="cp-repo"
-                                type="url"
-                                value={repoUrl}
-                                onChange={e => setRepoUrl(e.target.value)}
-                                placeholder="https://github.com/owner/repo"
-                                className="mt-1.5 w-full rounded-lg border border-sand-line bg-white px-3 py-2 text-sm text-plum placeholder:text-plum/30 outline-none focus:border-plum/50 focus:ring-1 focus:ring-plum/20"
-                            />
-                            <p className="mt-1 text-xs text-plum/45">
-                                Must be a valid GitHub HTTPS URL.
-                            </p>
-                        </div>
-
-                        <div>
-                            <label htmlFor="cp-desc" className="block text-sm font-medium text-plum">
-                                Description <span className="font-normal text-plum/45">(optional)</span>
-                            </label>
-                            <textarea
-                                id="cp-desc"
-                                value={desc}
-                                onChange={e => setDesc(e.target.value)}
-                                maxLength={500}
-                                rows={3}
-                                placeholder="A short description of what this project does."
-                                className="mt-1.5 w-full resize-none rounded-lg border border-sand-line bg-white px-3 py-2 text-sm text-plum placeholder:text-plum/30 outline-none focus:border-plum/50 focus:ring-1 focus:ring-plum/20"
-                            />
-                        </div>
-
-                        {error && (
-                            <p role="alert" className="rounded-lg bg-coral/10 px-3 py-2 text-sm text-coral">
-                                {error}
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="flex items-center justify-end gap-3 border-t border-sand-line px-6 py-4">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="rounded-lg border border-sand-line px-4 py-2 text-sm font-medium text-plum/70 transition-colors hover:bg-sand/60 hover:text-plum"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={saving}
-                            className="flex items-center gap-2 rounded-lg bg-plum px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-plum/90 disabled:opacity-60"
-                        >
-                            {saving ? 'Creating...' : 'Create project'}
-                        </button>
-                    </div>
-                </form>
-            </div>
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-lg rounded-xl border border-border bg-obsidian-850 p-6 shadow-elevated">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-white">New Security Project</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Create a standalone project or link a GitHub repository.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close modal"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-obsidian-800 hover:text-white"
+          >
+            <X size={16} />
+          </button>
         </div>
-    )
+
+        {/* Mode tabs */}
+        <div className="mt-4 grid grid-cols-2 gap-1 rounded-lg bg-obsidian-900 p-1 border border-border-subtle">
+          <button
+            type="button"
+            onClick={() => { setMode('create'); setError('') }}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors ${
+              mode === 'create'
+                ? 'bg-obsidian-800 text-white shadow-panel'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <FolderPlus size={14} /> Blank Project
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('import'); setError('') }}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors ${
+              mode === 'import'
+                ? 'bg-obsidian-800 text-white shadow-panel'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Github size={14} /> Import GitHub Repo
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="modal-project-name" className="block text-xs font-medium text-slate-300">
+              Project Name <span className="text-red-400">*</span>
+            </label>
+            <input
+              id="modal-project-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Payment Gateway API"
+              maxLength={160}
+              required
+              className="mt-1.5 w-full rounded-lg border border-border bg-obsidian-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-cyber"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="modal-repo-url" className="block text-xs font-medium text-slate-300">
+              Repository URL{' '}
+              {mode === 'import' ? (
+                <span className="text-red-400">*</span>
+              ) : (
+                <span className="text-slate-500">(optional)</span>
+              )}
+            </label>
+            <input
+              id="modal-repo-url"
+              type="url"
+              value={repositoryUrl}
+              onChange={(e) => setRepositoryUrl(e.target.value)}
+              placeholder="https://github.com/org/repo"
+              required={mode === 'import'}
+              className="mt-1.5 w-full rounded-lg border border-border bg-obsidian-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-cyber"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="modal-project-desc" className="block text-xs font-medium text-slate-300">
+              Description <span className="text-slate-500">(optional)</span>
+            </label>
+            <textarea
+              id="modal-project-desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              maxLength={1000}
+              placeholder="Brief scope or service description..."
+              className="mt-1.5 w-full resize-none rounded-lg border border-border bg-obsidian-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-cyber"
+            />
+          </div>
+
+          {error && (
+            <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {error}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-border bg-obsidian-800 px-4 py-2 text-xs font-medium text-slate-300 hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 rounded-lg bg-cyber px-4 py-2 text-xs font-semibold text-obsidian-950 hover:bg-cyber-hover disabled:opacity-50"
+            >
+              {submitting && <Loader2 size={13} className="animate-spin" />}
+              {mode === 'import' ? 'Import Repository' : 'Create Project'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
 }

@@ -1,105 +1,133 @@
-﻿import { useNavigate } from 'react-router-dom'
-import { Eye, ArrowRight, GitBranch, ShieldCheck, FlaskConical, Users } from 'lucide-react'
-import Button from '../components/Button'
+import { Link } from 'react-router-dom'
+import { Eye, ShieldCheck, GitPullRequest, FlaskConical, Bot, ArrowRight, Terminal } from 'lucide-react'
+import { useAuth } from '../hooks/useAuth'
 
 const capabilities = [
   {
+    icon: GitPullRequest,
+    title: 'Diff-Aware Static Analysis',
+    desc: 'Inspect code diffs for SQL injection, hardcoded credentials, unsafe deserialization, and dangerous execution paths.',
+  },
+  {
     icon: ShieldCheck,
-    title: 'Security & quality scan',
-    body: "Every diff is checked against known vulnerability patterns, secrets, and your team's quality conventions.",
+    title: 'Persistent Finding Triage',
+    desc: 'Filter by severity, category, and project. Suppress false positives with audit reasons and restore them anytime.',
   },
   {
     icon: FlaskConical,
-    title: 'Test generation',
-    body: 'ThirdEye writes unit tests targeted at the exact lines that changed, then runs them for you.',
+    title: 'Regression Test Scaffolds',
+    desc: 'Generate security test templates directly from findings with explicit execution-readiness status.',
   },
   {
-    icon: Users,
-    title: 'Human in the loop',
-    body: "Nothing merges on its own. Every finding and generated test waits for your approval.",
+    icon: Bot,
+    title: 'IBM Bob MCP Ready',
+    desc: 'Optional Model Context Protocol server exposes ThirdEye reviews, findings, and test generation to IBM Bob agents.',
   },
 ]
 
 export default function Landing() {
-  const navigate = useNavigate()
+  const { user } = useAuth()
 
   return (
-    <div className="min-h-screen bg-ivory-100">
-      <header className="flex items-center justify-between px-8 py-6 md:px-14">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-plum">
-            <Eye size={18} strokeWidth={2.25} className="text-coral" />
+    <div className="min-h-screen bg-obsidian-950 text-slate-100 flex flex-col">
+      {/* Navbar */}
+      <header className="border-b border-border-subtle bg-obsidian-900/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyber/15 border border-cyber/30 text-cyber">
+              <Eye size={17} strokeWidth={2.2} />
+            </div>
+            <span className="text-base font-semibold tracking-tight text-white">ThirdEye AI</span>
+          </Link>
+
+          <div className="flex items-center gap-3">
+            {user ? (
+              <Link
+                to="/dashboard/overview"
+                className="inline-flex items-center gap-2 rounded-lg bg-cyber px-4 py-2 text-xs font-semibold text-obsidian-950 hover:bg-cyber-hover transition-colors"
+              >
+                Open Console <ArrowRight size={14} />
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white transition-colors"
+                >
+                  Sign in
+                </Link>
+                <Link
+                  to="/register"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyber px-4 py-2 text-xs font-semibold text-obsidian-950 hover:bg-cyber-hover transition-colors"
+                >
+                  Create account <ArrowRight size={14} />
+                </Link>
+              </>
+            )}
           </div>
-          <span className="font-serif text-lg font-semibold text-plum">ThirdEye AI</span>
         </div>
       </header>
 
-      <section className="grid grid-cols-1 items-center gap-12 px-8 pb-16 pt-8 md:grid-cols-2 md:px-14 md:pt-16">
-        <div>
-          <p className="mb-5 text-sm font-medium text-terracotta-deep">Code review that reads every line</p>
-          <h1 className="font-serif text-4xl font-semibold leading-[1.1] text-plum sm:text-5xl">
-            Your pull requests, reviewed like a senior engineer never sleeps.
-          </h1>
-          <p className="mt-6 max-w-md text-base leading-relaxed text-plum/70">
-            {"ThirdEye AI reads the diff, flags what actually matters, writes the tests you didn't have time for, and hands you a report you can act on in minutes."}
-          </p>
-          <div className="mt-9 flex flex-wrap items-center gap-4">
-            <Button variant="coral" size="lg" icon={ArrowRight} onClick={() => navigate('/dashboard/overview')}>
-              Start code review
-            </Button>
-            <Button variant="ghost" size="lg" onClick={() => navigate('/dashboard/report')}>
-              View sample report
-            </Button>
-          </div>
-          <div className="mt-10 flex items-center gap-2 text-sm text-plum/50">
-            <GitBranch size={14} />
-            Select a project in the dashboard to begin
-          </div>
-        </div>
+      {/* Hero */}
+      <main className="flex-1">
+        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-2 rounded-md border border-border bg-obsidian-900 px-3 py-1 text-xs font-medium text-cyber">
+              <Terminal size={13} />
+              <span>Application Security &amp; Code Review Platform</span>
+            </div>
 
-        <div className="relative rounded-xl2 border border-sand-line bg-ivory-card p-6 shadow-lifted">
-          <div className="absolute inset-x-6 top-6 bottom-6 overflow-hidden rounded-lg pointer-events-none">
-            <div className="animate-scan h-24 w-full bg-gradient-to-b from-coral/0 via-coral/10 to-coral/0" />
-          </div>
-          <div className="mb-4 flex items-center justify-between">
-            <span className="font-mono text-xs text-plum/50">bootstrap.ts</span>
-            <span className="rounded-full bg-coral-soft px-2.5 py-1 text-xs font-medium text-coral-deep">
-              Scanning
-            </span>
-          </div>
-          <div className="space-y-2 font-mono text-[13px] leading-relaxed">
-            <div className="rounded bg-coral-soft/60 px-2 py-1 text-terracotta-deep">
-              {"- const token = process.env.SANDBOX_TOKEN || 'default-sbx-9f21'"}
-            </div>
-            <div className="rounded bg-plum-50 px-2 py-1 text-plum">
-              + const token = process.env.SANDBOX_TOKEN
-            </div>
-            <div className="rounded bg-plum-50 px-2 py-1 text-plum">{'+ if (!token) {'}</div>
-            <div className="rounded bg-plum-50 px-2 py-1 text-plum pl-4">
-              throw new SandboxError(...)
-            </div>
-            <div className="rounded bg-plum-50 px-2 py-1 text-plum">{'+ }'}</div>
-          </div>
-          <div className="mt-5 flex items-center gap-2 rounded-lg border border-terracotta/25 bg-terracotta-soft/40 px-3 py-2.5 text-xs text-terracotta-deep">
-            <ShieldCheck size={14} className="shrink-0" />
-            Hardcoded credential fallback removed — 1 critical finding resolved in this diff
-          </div>
-        </div>
-      </section>
+            <h1 className="mt-6 text-3xl font-semibold tracking-tight text-white sm:text-5xl leading-tight">
+              Deterministic security analysis for every code review.
+            </h1>
 
-      <section className="border-t border-sand-line bg-peach-soft px-8 py-14 md:px-14">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-          {capabilities.map(({ icon: Icon, title, body }) => (
-            <div key={title} className="rounded-xl2 border border-sand-line bg-ivory-card p-6 shadow-soft">
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-plum-50">
-                <Icon size={19} className="text-plum" />
+            <p className="mt-5 max-w-2xl text-base text-slate-400 leading-relaxed">
+              ThirdEye AI inspects pull request diffs, surfaces high-signal vulnerabilities with
+              remediation guidance, tracks suppression state across reviews, and integrates with
+              IBM Bob via MCP.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                to={user ? '/dashboard/overview' : '/register'}
+                className="inline-flex items-center gap-2 rounded-lg bg-cyber px-5 py-2.5 text-sm font-semibold text-obsidian-950 hover:bg-cyber-hover transition-colors"
+              >
+                {user ? 'Go to Dashboard' : 'Start Free Workspace'}
+                <ArrowRight size={15} />
+              </Link>
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-obsidian-850 px-5 py-2.5 text-sm font-medium text-slate-200 hover:bg-obsidian-800 transition-colors"
+              >
+                Sign in to Workspace
+              </Link>
+            </div>
+          </div>
+
+          {/* Feature grid */}
+          <div className="mt-16 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {capabilities.map(({ icon: Icon, title, desc }) => (
+              <div
+                key={title}
+                className="rounded-xl border border-border-subtle bg-obsidian-850 p-5 shadow-panel"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-obsidian-800 border border-border text-cyber">
+                  <Icon size={17} />
+                </div>
+                <h2 className="mt-4 text-sm font-semibold text-white">{title}</h2>
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">{desc}</p>
               </div>
-              <h3 className="mb-2 font-serif text-lg font-semibold text-plum">{title}</h3>
-              <p className="text-sm leading-relaxed text-plum/65">{body}</p>
-            </div>
-          ))}
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-border-subtle bg-obsidian-900/60 py-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6 text-xs text-slate-500">
+          <span>ThirdEye AI Security Platform</span>
+          <span>Spring Boot · React · Model Context Protocol</span>
         </div>
-      </section>
+      </footer>
     </div>
   )
 }

@@ -35,20 +35,99 @@ function buildUrl(path) {
   return `${API_BASE_URL}/${path.replace(/^\/+/, '')}`
 }
 
+// ── In-memory CSRF token cache ─────────────────────────────────────────────────
+
+let cachedCsrfToken = null
+let csrfFetchPromise = null
+
+function getCookie(name) {
+  if (typeof document === 'undefined') return null
+  const value = `; ${document.cookie}`
+  const parts = value.split(`; ${name}=`)
+  if (parts.length === 2) return parts.pop().split(';').shift()
+  return null
+}
+
+/**
+ * Fetches a fresh CSRF token from the backend /api/auth/csrf endpoint.
+ * Coalesces concurrent calls so only one network request is made.
+ */
+export async function refreshCsrfToken() {
+  if (csrfFetchPromise) return csrfFetchPromise
+
+  csrfFetchPromise = (async () => {
+    try {
+      const res = await fetch(buildUrl('/api/auth/csrf'), {
+        method: 'GET',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'include',
+      })
+      if (res.ok) {
+        const data = await res.json()
+        if (data?.token) {
+          cachedCsrfToken = data.token
+          return cachedCsrfToken
+        }
+      }
+    } catch {
+      // Best-effort; cookie fallback might still work
+    } finally {
+      csrfFetchPromise = null
+    }
+
+    // Fallback: check document.cookie (same-origin / dev proxy)
+    const cookieToken = getCookie('XSRF-TOKEN')
+    if (cookieToken) {
+      cachedCsrfToken = decodeURIComponent(cookieToken)
+    }
+    return cachedCsrfToken
+  })()
+
+  return csrfFetchPromise
+}
+
+export function getCsrfToken() {
+  if (cachedCsrfToken) return cachedCsrfToken
+  const cookieVal = getCookie('XSRF-TOKEN')
+  if (cookieVal) {
+    cachedCsrfToken = decodeURIComponent(cookieVal)
+    return cachedCsrfToken
+  }
+  return null
+}
+
 /**
  * Send a request to a caller-supplied path.
  *
  * credentials: 'include' is required for session-based auth so the browser
  * sends the JSESSIONID cookie with cross-origin requests to the Spring backend.
  *
+ * Automatically includes X-Requested-With and anti-CSRF token headers on state-changing requests.
+ *
  * Throws:
  *  - NetworkError  if the request could not reach the server at all
  *  - ApiError      if the server returned a non-2xx status
  */
-export async function apiRequest(path, options = {}) {
-  const { headers: suppliedHeaders, body, ...requestOptions } = options
+export async function apiRequest(path, options = {}, isRetry = false) {
+  const { headers: suppliedHeaders, body, method = 'GET', ...requestOptions } = options
+  const upperMethod = method.toUpperCase()
+  const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(upperMethod)
+
   const headers = new Headers(suppliedHeaders)
   headers.set('Accept', headers.get('Accept') ?? 'application/json')
+  headers.set('X-Requested-With', 'XMLHttpRequest')
+
+  // Attach CSRF token on state-changing requests (except unauthenticated onboarding if exempt)
+  if (isMutating && !headers.has('X-XSRF-TOKEN') && !headers.has('X-CSRF-TOKEN')) {
+    let token = getCsrfToken()
+    if (!token && path !== '/api/auth/login' && path !== '/api/auth/register') {
+      token = await refreshCsrfToken()
+    }
+    if (token) {
+      headers.set('X-XSRF-TOKEN', token)
+      headers.set('X-CSRF-TOKEN', token)
+    }
+  }
 
   let requestBody = body
   const canSerializeBody =
@@ -67,13 +146,23 @@ export async function apiRequest(path, options = {}) {
   try {
     response = await fetch(buildUrl(path), {
       ...requestOptions,
+      method: upperMethod,
       headers,
       credentials: 'include',
       ...(requestBody === undefined ? {} : { body: requestBody }),
     })
   } catch (fetchError) {
-    // TypeError from fetch = network-level failure (offline, DNS, CORS preflight blocked)
     throw new NetworkError(fetchError)
+  }
+
+  // If a mutating request failed with 403 (e.g. CSRF token mismatch or expired),
+  // refresh token and retry once.
+  if (response.status === 403 && isMutating && !isRetry && path !== '/api/auth/login') {
+    cachedCsrfToken = null
+    const freshToken = await refreshCsrfToken()
+    if (freshToken) {
+      return apiRequest(path, options, true)
+    }
   }
 
   if (response.status === 204) return null

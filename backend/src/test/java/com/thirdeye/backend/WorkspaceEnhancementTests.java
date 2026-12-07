@@ -47,6 +47,22 @@ class WorkspaceEnhancementTests {
     }
 
     @Test
+    void postgresUrlPostProcessorStripsEmbeddedCredentials() {
+        org.springframework.mock.env.MockEnvironment env = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("spring.datasource.url",
+                        "jdbc:postgresql://myuser:mysecret@ep-host.aws.neon.tech/neondb?sslmode=require");
+
+        new com.thirdeye.backend.config.PostgresUrlEnvironmentPostProcessor()
+                .postProcessEnvironment(env, new org.springframework.boot.SpringApplication(ThirdeyeBackendApplication.class));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "jdbc:postgresql://ep-host.aws.neon.tech/neondb?sslmode=require",
+                env.getProperty("spring.datasource.url"));
+        org.junit.jupiter.api.Assertions.assertEquals("myuser", env.getProperty("spring.datasource.username"));
+        org.junit.jupiter.api.Assertions.assertEquals("mysecret", env.getProperty("spring.datasource.password"));
+    }
+
+    @Test
     void healthEndpointIsPublicAndReturnsUp() throws Exception {
         mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())

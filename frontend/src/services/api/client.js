@@ -17,7 +17,7 @@ export class ApiError extends Error {
 export class NetworkError extends Error {
   constructor(cause) {
     super(
-      'Could not reach the server. Please check your internet connection and try again.'
+      'Unable to reach the backend server. If the server is starting up, please wait a few seconds and try again.'
     )
     this.name = 'NetworkError'
     this.cause = cause
@@ -165,6 +165,10 @@ export async function apiRequest(path, options = {}, isRetry = false) {
     }
   }
 
+  if (response.status === 401 || path === '/api/auth/logout') {
+    cachedCsrfToken = null
+  }
+
   if (response.status === 204) return null
 
   const contentType = response.headers.get('content-type') ?? ''
@@ -173,9 +177,10 @@ export async function apiRequest(path, options = {}, isRetry = false) {
     : await response.text()
 
   if (!response.ok) {
+    const rawText = typeof data === 'string' && !data.trim().startsWith('<') ? data.trim() : ''
     const message =
       (data && typeof data === 'object' && (data.message || data.error)) ||
-      (typeof data === 'string' && data) ||
+      rawText ||
       `API request failed with status ${response.status}`
     throw new ApiError(message, { status: response.status, data })
   }

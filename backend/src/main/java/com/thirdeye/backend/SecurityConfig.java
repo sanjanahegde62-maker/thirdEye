@@ -46,11 +46,17 @@ public class SecurityConfig {
     private final AppUserService appUserService;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${thirdeye.cors.allowed-origins:http://localhost:5173,http://localhost:5174}")
+    @Value("${thirdeye.cors.allowed-origins:http://localhost:5173,http://localhost:5174,https://third-eye-mocha.vercel.app,https://*.vercel.app}")
     private List<String> allowedOrigins;
 
     @Value("${spring.h2.console.enabled:false}")
     private boolean h2ConsoleEnabled;
+
+    @Value("${server.servlet.session.cookie.same-site:lax}")
+    private String cookieSameSite;
+
+    @Value("${server.servlet.session.cookie.secure:false}")
+    private boolean cookieSecure;
 
     public SecurityConfig(AppUserService appUserService, PasswordEncoder passwordEncoder) {
         this.appUserService  = appUserService;
@@ -72,7 +78,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(allowedOrigins);
+        configuration.setAllowedOriginPatterns(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
                 "Content-Type", "Authorization", "Accept", "Origin", "X-Requested-With",
@@ -92,6 +98,10 @@ public class SecurityConfig {
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrfTokenRepository.setCookiePath("/");
         csrfTokenRepository.setHeaderName("X-XSRF-TOKEN");
+        csrfTokenRepository.setCookieCustomizer(cookie -> {
+            cookie.sameSite(cookieSameSite);
+            cookie.secure(cookieSecure);
+        });
 
         http
             // ── CORS & CSRF ──────────────────────────────────────────────────

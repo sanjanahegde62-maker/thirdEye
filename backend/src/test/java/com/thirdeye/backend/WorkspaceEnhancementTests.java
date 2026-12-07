@@ -47,6 +47,14 @@ class WorkspaceEnhancementTests {
     }
 
     @Test
+    void healthEndpointIsPublicAndReturnsUp() throws Exception {
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.service").value("thirdeye-backend"));
+    }
+
+    @Test
     void systemStatusRequiresAuthAndReturnsUp() throws Exception {
         mockMvc.perform(get("/api/system/status"))
                 .andExpect(status().isUnauthorized());

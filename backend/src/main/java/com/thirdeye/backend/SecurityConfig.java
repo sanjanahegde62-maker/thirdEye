@@ -144,8 +144,9 @@ public class SecurityConfig {
 
             // ── Authorization Rules ──────────────────────────────────────────
             .authorizeHttpRequests(auth -> {
-                // Public auth and CSRF endpoints
-                auth.requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
+                // Public health, auth, and CSRF endpoints
+                auth.requestMatchers(HttpMethod.GET,  "/api/health").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
                     .requestMatchers(HttpMethod.GET,  "/api/auth/me").permitAll()

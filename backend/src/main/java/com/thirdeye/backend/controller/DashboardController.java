@@ -181,6 +181,15 @@ public class DashboardController {
         return results;
     }
 
+    @GetMapping("/health")
+    public Map<String, Object> health() {
+        return Map.of(
+                "status", "UP",
+                "service", "thirdeye-backend",
+                "timestamp", Instant.now().toString()
+        );
+    }
+
     @GetMapping("/system/status")
     public Map<String, Object> getSystemStatus() {
         Map<String, Object> status = new LinkedHashMap<>();

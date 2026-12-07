@@ -39,18 +39,124 @@ import { z } from "zod";
 // ── Configuration ──────────────────────────────────────────────────────────────
 
 const BASE_URL = (process.env.THIRDEYE_API_BASE_URL ?? "http://localhost:8080").replace(/\/+$/, "");
+let activeCookieHeader: string | null = process.env.THIRDEYE_SESSION_COOKIE || null;
+let activeCsrfToken: string | null = process.env.THIRDEYE_CSRF_TOKEN || null;
+
+async function ensureAuthenticated(): Promise<void> {
+  const email = process.env.THIRDEYE_EMAIL;
+  const password = process.env.THIRDEYE_PASSWORD;
+  if (!activeCookieHeader && email && password) {
+    // 1. Fetch CSRF token first
+    try {
+      const csrfRes = await fetch(`${BASE_URL}/api/auth/csrf`, {
+        headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+      });
+      if (csrfRes.ok) {
+        const csrfData = (await csrfRes.json()) as { token?: string };
+        if (csrfData?.token) activeCsrfToken = csrfData.token;
+      }
+    } catch {
+      // Ignore if unavailable
+    }
+
+    // 2. Perform login
+    const loginHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-Requested-With": "XMLHttpRequest",
+    };
+    if (activeCsrfToken) loginHeaders["X-XSRF-TOKEN"] = activeCsrfToken;
+
+    const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: "POST",
+      headers: loginHeaders,
+      body: JSON.stringify({ email, password }),
+    });
+
+    const setCookies = typeof loginRes.headers.getSetCookie === "function"
+      ? loginRes.headers.getSetCookie()
+      : [loginRes.headers.get("set-cookie")].filter(Boolean) as string[];
+
+    if (setCookies.length > 0) {
+      const cookieMap = new Map<string, string>();
+      for (const sc of setCookies) {
+        const parts = sc.split(";")[0].split("=");
+        if (parts.length >= 2) {
+          cookieMap.set(parts[0].trim(), parts.slice(1).join("=").trim());
+        }
+      }
+      activeCookieHeader = Array.from(cookieMap.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+      if (cookieMap.has("XSRF-TOKEN")) {
+        activeCsrfToken = cookieMap.get("XSRF-TOKEN")!;
+      }
+    }
+  }
+}
+
+async function ensureCsrfToken(): Promise<string | null> {
+  if (activeCsrfToken) return activeCsrfToken;
+  try {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "X-Requested-With": "XMLHttpRequest",
+    };
+    if (activeCookieHeader) headers["Cookie"] = activeCookieHeader;
+    const res = await fetch(`${BASE_URL}/api/auth/csrf`, { headers });
+    if (res.ok) {
+      const data = (await res.json()) as { token?: string };
+      if (data?.token) {
+        activeCsrfToken = data.token;
+        return activeCsrfToken;
+      }
+    }
+  } catch {
+    // Continue with existing token or null
+  }
+  return activeCsrfToken;
+}
 
 // ── HTTP helper ────────────────────────────────────────────────────────────────
 
 async function api(method: string, path: string, body?: unknown): Promise<unknown> {
+  await ensureAuthenticated();
   const url = `${BASE_URL}${path}`;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+  };
+  if (activeCookieHeader) {
+    headers["Cookie"] = activeCookieHeader;
+  }
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method.toUpperCase())) {
+    const token = await ensureCsrfToken();
+    if (token) {
+      headers["X-XSRF-TOKEN"] = token;
+    }
+  }
+
   const opts: RequestInit = {
     method,
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers,
   };
   if (body !== undefined) opts.body = JSON.stringify(body);
 
   const res = await fetch(url, opts);
+
+  const setCookies = typeof res.headers.getSetCookie === "function"
+    ? res.headers.getSetCookie()
+    : [res.headers.get("set-cookie")].filter(Boolean) as string[];
+  if (setCookies.length > 0) {
+    for (const sc of setCookies) {
+      const parts = sc.split(";")[0].split("=");
+      if (parts.length >= 2) {
+        const key = parts[0].trim();
+        const val = parts.slice(1).join("=").trim();
+        if (key === "XSRF-TOKEN") activeCsrfToken = val;
+      }
+    }
+  }
+
   const text = await res.text();
 
   let data: unknown;
@@ -281,10 +387,14 @@ server.registerTool(
   },
   async ({ reviewId }) => {
     try {
+      await ensureAuthenticated();
       const url = `${BASE_URL}/api/reviews/${reviewId}/diff`;
-      const res = await fetch(url, {
-        headers: { Accept: "text/plain, */*" },
-      });
+      const headers: Record<string, string> = {
+        Accept: "text/plain, */*",
+        "X-Requested-With": "XMLHttpRequest",
+      };
+      if (activeCookieHeader) headers["Cookie"] = activeCookieHeader;
+      const res = await fetch(url, { headers });
       const text = await res.text();
       if (!res.ok) throw new Error(`ThirdEye API GET /api/reviews/${reviewId}/diff → ${res.status}: ${text}`);
       return ok(text);

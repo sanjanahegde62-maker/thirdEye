@@ -1,7 +1,9 @@
 package com.thirdeye.backend.controller;
 
+import com.thirdeye.backend.dto.CreateProjectRequest;
 import com.thirdeye.backend.entity.Project;
 import com.thirdeye.backend.service.ProjectService;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
 import java.util.List;
@@ -25,8 +27,8 @@ public class ProjectController {
     }
 
     @PostMapping
-    public Project createProject(@RequestBody Project project, Principal principal) {
-        return projectService.createProject(project, principal.getName());
+    public Project createProject(@Valid @RequestBody CreateProjectRequest request, Principal principal) {
+        return projectService.createProject(request.getName(), request.getDescription(), request.getRepositoryUrl(), principal.getName());
     }
 
     /**
@@ -42,4 +44,30 @@ public class ProjectController {
 
     /** Typed request body for the import endpoint. */
     public record ImportProjectRequest(String name, String repositoryUrl, String description) {}
+
+    @PatchMapping("/{id}")
+    public Project updateProject(@PathVariable Long id,
+                                 @Valid @RequestBody UpdateProjectRequest request,
+                                 Principal principal) {
+        return projectService.updateProject(
+                id, request.name(), request.description(), request.repositoryUrl(), request.status(),
+                principal.getName());
+    }
+
+    @DeleteMapping("/{id}")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void deleteProject(@PathVariable Long id, Principal principal) {
+        projectService.deleteProject(id, principal.getName());
+    }
+
+    public record UpdateProjectRequest(
+            @jakarta.validation.constraints.Size(max = 160, message = "Project name must not exceed 160 characters")
+            String name,
+            @jakarta.validation.constraints.Size(max = 1000, message = "Description must not exceed 1000 characters")
+            String description,
+            @jakarta.validation.constraints.Size(max = 500, message = "Repository URL must not exceed 500 characters")
+            String repositoryUrl,
+            @jakarta.validation.constraints.Size(max = 40, message = "Status must not exceed 40 characters")
+            String status
+    ) {}
 }

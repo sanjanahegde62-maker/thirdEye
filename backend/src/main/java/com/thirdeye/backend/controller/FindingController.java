@@ -4,7 +4,9 @@ import com.thirdeye.backend.entity.Finding;
 import com.thirdeye.backend.service.FindingService;
 import com.thirdeye.backend.service.ProjectOwnershipService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
@@ -41,7 +43,7 @@ public class FindingController {
     public Finding ignoreFinding(
             @PathVariable Long reviewId,
             @PathVariable Long findingId,
-            @RequestBody(required = false) IgnoreFindingRequest request,
+            @Valid @RequestBody(required = false) IgnoreFindingRequest request,
             Principal principal) {
         ownershipService.requireReviewOwner(reviewId, principal.getName());
         String reason = request != null ? request.getReason() : null;
@@ -64,13 +66,28 @@ public class FindingController {
     }
 
     public static class CreateFindingRequest {
-        @NotBlank(message = "title must not be blank") private String title;
+        @NotBlank(message = "title must not be blank")
+        @Size(max = 255, message = "title must not exceed 255 characters")
+        private String title;
+
+        @Size(max = 50, message = "severity must not exceed 50 characters")
         private String severity;
+
+        @Size(max = 100, message = "category must not exceed 100 characters")
         private String category;
+
+        @Size(max = 500, message = "file must not exceed 500 characters")
         private String file;
+
+        @Min(value = 0, message = "line must be >= 0")
         private int line;
+
+        @Size(max = 5000, message = "description must not exceed 5000 characters")
         private String description;
+
+        @Size(max = 5000, message = "suggestion must not exceed 5000 characters")
         private String suggestion;
+
         public String getTitle() { return title; }
         public void setTitle(String title) { this.title = title; }
         public String getSeverity() { return severity; }
@@ -88,6 +105,7 @@ public class FindingController {
     }
 
     public static class IgnoreFindingRequest {
+        @Size(max = 1000, message = "reason must not exceed 1000 characters")
         private String reason;
         public String getReason() { return reason; }
         public void setReason(String reason) { this.reason = reason; }

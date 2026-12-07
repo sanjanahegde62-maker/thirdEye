@@ -1,5 +1,7 @@
 package com.thirdeye.backend.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -10,7 +12,7 @@ import java.time.LocalDateTime;
  * word "user" on some databases (including H2 in some modes).
  * Named "AppUser" to avoid collision with Spring Security's own "User" class.
  *
- * passwordHash is never serialised to JSON — always access via service only.
+ * passwordHash is never serialised to JSON — protected by @JsonIgnore.
  */
 @Entity
 @Table(name = "app_users")
@@ -27,6 +29,8 @@ public class AppUser {
     private String email;
 
     @Column(nullable = false)
+    @JsonIgnore
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String passwordHash;
 
     private LocalDateTime createdAt = LocalDateTime.now();

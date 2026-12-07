@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -373,7 +374,7 @@ class ThirdeyeBackendApplicationTests {
         userRepository.findByEmail("unauthorized-user@test.local").orElseGet(() -> userRepository.save(new AppUser("Unauthorized", "unauthorized-user@test.local", "pwd")));
 
         mockMvc.perform(post("/api/reviews/" + review.getId() + "/findings/" + f.getId() + "/ignore")
-                        .with(user("unauthorized-user@test.local"))
+                        .with(user("unauthorized-user@test.local")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Attempt\"}"))
                 .andExpect(status().isNotFound());
@@ -496,6 +497,6 @@ class ThirdeyeBackendApplicationTests {
 
     /** Adds a mock authenticated user to a request builder. */
     private static MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder builder) {
-        return builder.with(user("testuser").roles("USER"));
+        return builder.with(user("testuser").roles("USER")).with(csrf());
     }
 }

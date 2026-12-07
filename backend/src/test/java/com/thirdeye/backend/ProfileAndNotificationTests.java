@@ -14,6 +14,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
 import java.util.List;
@@ -37,6 +38,7 @@ class ProfileAndNotificationTests {
     @Autowired NotificationRepository notificationRepo;
     @Autowired AppUserRepository userRepository;
     private static final String NOTIFICATION_USER = "notify@thirdeye.test";
+    private static final String PROFILE_USER = "user@thirdeye.local";
     private Long notificationUserId;
 
     @BeforeEach
@@ -46,6 +48,8 @@ class ProfileAndNotificationTests {
         notificationUserId = userRepository.findByEmail(NOTIFICATION_USER)
                 .orElseGet(() -> userRepository.save(new AppUser("Notification User", NOTIFICATION_USER, "not-used")))
                 .getId();
+        userRepository.findByEmail(PROFILE_USER)
+                .orElseGet(() -> userRepository.save(new AppUser("ThirdEye User", PROFILE_USER, "not-used")));
     }
 
     // ── Profile ──────────────────────────────────────────────────────────────
@@ -53,7 +57,7 @@ class ProfileAndNotificationTests {
     @Test
     @Order(1)
     void getProfile_createsDefaultOnFirstCall() throws Exception {
-        mockMvc.perform(get("/api/profile"))
+        mockMvc.perform(get("/api/profile").with(user(PROFILE_USER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("ThirdEye User"))
                 .andExpect(jsonPath("$.email").value("user@thirdeye.local"));
@@ -62,8 +66,8 @@ class ProfileAndNotificationTests {
     @Test
     @Order(2)
     void patchProfile_updatesName() throws Exception {
-        profileService.getProfile(); // ensure row exists
         mockMvc.perform(patch("/api/profile")
+                        .with(user(PROFILE_USER)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Alice\"}"))
                 .andExpect(status().isOk())
@@ -74,8 +78,8 @@ class ProfileAndNotificationTests {
     @Test
     @Order(3)
     void patchProfile_updatesEmail() throws Exception {
-        profileService.getProfile();
         mockMvc.perform(patch("/api/profile")
+                        .with(user(PROFILE_USER)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"alice@example.com\"}"))
                 .andExpect(status().isOk())
@@ -85,8 +89,14 @@ class ProfileAndNotificationTests {
     @Test
     @Order(4)
     void patchProfile_blankNameIsIgnored() throws Exception {
-        profileService.updateProfile("Bob", null);
         mockMvc.perform(patch("/api/profile")
+                        .with(user(PROFILE_USER)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Bob\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Bob"));
+        mockMvc.perform(patch("/api/profile")
+                        .with(user(PROFILE_USER)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"   \"}"))
                 .andExpect(status().isOk())
@@ -144,7 +154,7 @@ class ProfileAndNotificationTests {
     void markRead_singleNotification() throws Exception {
         notificationService.emit(Notification.EventType.GENERAL, "Test", "msg", null, notificationUserId);
         Long id = notificationRepo.findByUserIdOrderByCreatedAtDesc(notificationUserId).get(0).getId();
-        mockMvc.perform(patch("/api/notifications/" + id + "/read").with(user(NOTIFICATION_USER).roles("USER")))
+        mockMvc.perform(patch("/api/notifications/" + id + "/read").with(user(NOTIFICATION_USER).roles("USER")).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.read").value(true));
     }
 
@@ -153,7 +163,7 @@ class ProfileAndNotificationTests {
     void markAllRead_clearsUnread() throws Exception {
         notificationService.emit(Notification.EventType.NEW_FINDINGS, "F1", "m1", 1L, notificationUserId);
         notificationService.emit(Notification.EventType.NEW_FINDINGS, "F2", "m2", 2L, notificationUserId);
-        mockMvc.perform(patch("/api/notifications/read-all").with(user(NOTIFICATION_USER).roles("USER")))
+        mockMvc.perform(patch("/api/notifications/read-all").with(user(NOTIFICATION_USER).roles("USER")).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.unread").value(0));
     }
 
@@ -177,7 +187,7 @@ class ProfileAndNotificationTests {
         Long notificationId = notificationRepo.findByUserIdOrderByCreatedAtDesc(notificationUserId).get(0).getId();
         mockMvc.perform(get("/api/notifications").with(user(other.getEmail()).roles("USER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
-        mockMvc.perform(patch("/api/notifications/" + notificationId + "/read").with(user(other.getEmail()).roles("USER")))
+        mockMvc.perform(patch("/api/notifications/" + notificationId + "/read").with(user(other.getEmail()).roles("USER")).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 
@@ -185,11 +195,12 @@ class ProfileAndNotificationTests {
     @Order(14)
     void notificationRoutesRequireAuthentication() throws Exception {
         mockMvc.perform(get("/api/notifications")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/profile")).andExpect(status().isUnauthorized());
     }
     @Test
     @Order(12)
     void markRead_unknownId_returns404() throws Exception {
-        mockMvc.perform(patch("/api/notifications/999999/read").with(user(NOTIFICATION_USER).roles("USER")))
+        mockMvc.perform(patch("/api/notifications/999999/read").with(user(NOTIFICATION_USER).roles("USER")).with(csrf()))
                 .andExpect(status().isNotFound());
     }
 }

@@ -30,6 +30,10 @@ public class ReviewService {
         return reviewRepository.findByProject_Id(projectId);
     }
 
+    public List<Review> getReviewsByOwner(String email) {
+        return reviewRepository.findByProject_Owner_EmailOrderByIdDesc(email);
+    }
+
     public Review getReviewById(Long reviewId) {
         return reviewRepository.findById(reviewId)
                 .orElseThrow(() -> new ResourceNotFoundException(

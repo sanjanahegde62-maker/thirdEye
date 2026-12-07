@@ -29,12 +29,12 @@ public class UserProfileController {
         this.userService = userService;
     }
 
-    // ── Legacy unauthenticated endpoints (kept for backward compatibility) ────
+    // ── Profile endpoints (authenticated) ────────────────────────────────────
 
     /** GET /api/profile */
     @GetMapping
-    public UserProfile getProfile() {
-        return service.getProfile();
+    public ResponseEntity<Object> getProfile() {
+        return getMyProfile();
     }
 
     /**
@@ -42,8 +42,9 @@ public class UserProfileController {
      * Body: { "name": "...", "email": "..." }  (both fields optional)
      */
     @PatchMapping
-    public UserProfile updateProfile(@RequestBody Map<String, String> body) {
-        return service.updateProfile(body.get("name"), body.get("email"));
+    public ResponseEntity<Object> updateProfile(@RequestBody Map<String, String> body,
+                                                HttpServletRequest request) {
+        return updateMyProfile(body, request);
     }
 
     // ── Authenticated /me endpoints ───────────────────────────────────────────

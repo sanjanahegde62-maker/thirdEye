@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -273,7 +274,7 @@ class AuthTests {
         MockHttpSession session = loginAndGetSession(EMAIL, PASSWORD);
 
         // Disable newFindings
-        mockMvc.perform(patch(SETTINGS_URL + "/preferences")
+        mockMvc.perform(patch(SETTINGS_URL + "/preferences").with(csrf())
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"newFindings\":false}"))
@@ -294,7 +295,7 @@ class AuthTests {
 
         MockHttpSession session = loginAndGetSession(EMAIL, PASSWORD);
 
-        mockMvc.perform(patch(SETTINGS_URL + "/profile")
+        mockMvc.perform(patch(SETTINGS_URL + "/profile").with(csrf())
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Updated Name\"}"))
@@ -312,7 +313,7 @@ class AuthTests {
         registerUser(NAME, EMAIL, PASSWORD);
         MockHttpSession session = loginAndGetSession(EMAIL, PASSWORD);
 
-        mockMvc.perform(patch(SETTINGS_URL + "/profile")
+        mockMvc.perform(patch(SETTINGS_URL + "/profile").with(csrf())
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Updated Name\",\"email\":\"updated@thirdeye.test\"}"))
@@ -345,7 +346,7 @@ class AuthTests {
         registerUser("Other User", "otherauth@thirdeye.test", PASSWORD);
         MockHttpSession session = loginAndGetSession(EMAIL, PASSWORD);
 
-        mockMvc.perform(patch(SETTINGS_URL + "/profile")
+        mockMvc.perform(patch(SETTINGS_URL + "/profile").with(csrf())
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Changed\",\"email\":\"otherauth@thirdeye.test\"}"))
@@ -367,7 +368,7 @@ class AuthTests {
         UserProfile legacyProfile = profileRepo.save(new UserProfile("Legacy profile", "legacy@example.test"));
         Long accountId = userRepo.findByEmail(EMAIL).orElseThrow().getId();
 
-        mockMvc.perform(patch(SETTINGS_URL + "/profile")
+        mockMvc.perform(patch(SETTINGS_URL + "/profile").with(csrf())
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Mapped User\",\"email\":\"mapped@thirdeye.test\"}"))
@@ -388,7 +389,7 @@ class AuthTests {
         userRepo.save(new AppUser("Other User", "  MitUser@thirdeye.test", "test-only-hash"));
         MockHttpSession session = loginAndGetSession(EMAIL, PASSWORD);
 
-        mockMvc.perform(patch(SETTINGS_URL + "/profile")
+        mockMvc.perform(patch(SETTINGS_URL + "/profile").with(csrf())
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Changed Name\",\"email\":\"mituser@thirdeye.test\"}"))

@@ -1,10 +1,12 @@
 package com.thirdeye.backend;
 
+import com.thirdeye.backend.security.CsrfCookieFilter;
+import com.thirdeye.backend.security.SpaCsrfTokenRequestHandler;
 import com.thirdeye.backend.service.AppUserService;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -14,6 +16,9 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -22,17 +27,17 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Spring Security configuration.
+ * Hardened Spring Security configuration for ThirdEye AI.
  *
- * - Session-based authentication (Spring default IF_REQUIRED)
- * - CSRF disabled (SPA with CORS, credentials sent via cookie)
- * - H2 console kept working (frame-options sameOrigin + permit)
- * - only registration and login are public; protected APIs require authentication
- * - Everything else under /api/** requires authentication
- * - Returns JSON 401/403 instead of redirecting
- *
- * PasswordEncoder is defined in PasswordEncoderConfig to avoid circular
- * dependency: SecurityConfig → AppUserService → PasswordEncoder → SecurityConfig.
+ * <ul>
+ *   <li>Session-based authentication with explicit session creation policy</li>
+ *   <li>Double-submit cookie CSRF protection with {@link SpaCsrfTokenRequestHandler} for SPA support</li>
+ *   <li>H2 console disabled by default and restricted conditionally to development</li>
+ *   <li>Strict HTTP security headers: CSP, HSTS, frame options, referrer policy, permissions policy</li>
+ *   <li>Centralised, authoritative CORS configuration registered on all routes</li>
+ *   <li>Strict endpoint authorization: public auth endpoints and CSRF retrieval only; all other routes authenticated</li>
+ *   <li>JSON 401/403 responses without redirects or information leakage</li>
+ * </ul>
  */
 @Configuration
 @EnableWebSecurity
@@ -40,8 +45,12 @@ public class SecurityConfig {
 
     private final AppUserService appUserService;
     private final PasswordEncoder passwordEncoder;
-    @Value("${thirdeye.cors.allowed-origins}")
+
+    @Value("${thirdeye.cors.allowed-origins:http://localhost:5173,http://localhost:5174}")
     private List<String> allowedOrigins;
+
+    @Value("${spring.h2.console.enabled:false}")
+    private boolean h2ConsoleEnabled;
 
     public SecurityConfig(AppUserService appUserService, PasswordEncoder passwordEncoder) {
         this.appUserService  = appUserService;
@@ -65,53 +74,88 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Content-Type", "Authorization", "Accept", "Origin", "X-Requested-With"));
+        configuration.setAllowedHeaders(List.of(
+                "Content-Type", "Authorization", "Accept", "Origin", "X-Requested-With",
+                "X-XSRF-TOKEN", "X-CSRF-TOKEN"
+        ));
+        configuration.setExposedHeaders(List.of("X-XSRF-TOKEN", "Retry-After"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
+
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/api/**", configuration);
+        source.registerCorsConfiguration("/**", configuration);
         return source;
     }
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfTokenRepository.setCookiePath("/");
+        csrfTokenRepository.setHeaderName("X-XSRF-TOKEN");
+
         http
-            // ── CSRF: disabled for SPA + CORS flow ───────────────────────────
+            // ── CORS & CSRF ──────────────────────────────────────────────────
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-            .csrf(csrf -> csrf.disable())
+            .csrf(csrf -> {
+                csrf.csrfTokenRepository(csrfTokenRepository)
+                    .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
+                    .ignoringRequestMatchers(
+                        "/api/auth/register",
+                        "/api/auth/login",
+                        "/api/auth/logout"
+                    );
+                if (h2ConsoleEnabled) {
+                    csrf.ignoringRequestMatchers("/h2-console/**");
+                }
+            })
+            .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
 
-            // ── H2 console frame options ──────────────────────────────────────
-            .headers(h -> h.frameOptions(f -> f.sameOrigin()))
+            // ── Security Headers ─────────────────────────────────────────────
+            .headers(headers -> {
+                if (h2ConsoleEnabled) {
+                    headers.frameOptions(f -> f.sameOrigin());
+                } else {
+                    headers.frameOptions(f -> f.deny());
+                }
+                headers.contentTypeOptions(c -> {});
+                headers.httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000));
+                headers.referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN));
+                headers.permissionsPolicy(p -> p.policy("camera=(), microphone=(), geolocation=()"));
+                headers.contentSecurityPolicy(csp -> csp.policyDirectives(
+                    "default-src 'self'; frame-ancestors 'self'; script-src 'self'; " +
+                    "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; " +
+                    "font-src 'self' data:; connect-src 'self' https: http:;"
+                ));
+            })
 
-            // ── Session management: create if needed (default) ────────────────
+            // ── Session Management ───────────────────────────────────────────
             .sessionManagement(sm ->
                 sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
 
-            // ── Authorization rules ───────────────────────────────────────────
-            .authorizeHttpRequests(auth -> auth
-                // Auth endpoints — always public
-                .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                // logout and me are handled by the controller and return JSON;
-                // permitAll here so the filter chain doesn't block them with
-                // a redirect or a different error before the controller runs.
-                .requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
-                .requestMatchers(HttpMethod.GET,  "/api/auth/me").permitAll()
-                // H2 console
-                .requestMatchers("/h2-console/**").permitAll()
-                // Backward-compat: keep the legacy profile endpoint unauthenticated
-                // so ProfileAndNotificationTests continue to pass without auth
-                .requestMatchers("/api/profile/**").permitAll()
-                // Everything else requires auth
-                .requestMatchers("/api/**").authenticated()
-                .anyRequest().permitAll()
-            )
+            // ── Authorization Rules ──────────────────────────────────────────
+            .authorizeHttpRequests(auth -> {
+                // Public auth and CSRF endpoints
+                auth.requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
+                    .requestMatchers(HttpMethod.GET,  "/api/auth/me").permitAll()
+                    .requestMatchers(HttpMethod.GET,  "/api/auth/csrf").permitAll();
 
-            // ── No form login or HTTP Basic ───────────────────────────────────
+                // H2 console — strictly conditional on development property
+                if (h2ConsoleEnabled) {
+                    auth.requestMatchers("/h2-console/**").permitAll();
+                }
+
+                // All other API and application requests require authentication
+                auth.requestMatchers("/api/**").authenticated()
+                    .anyRequest().authenticated();
+            })
+
+            // ── Disable form login and HTTP basic ────────────────────────────
             .formLogin(fl -> fl.disable())
             .httpBasic(hb -> hb.disable())
 
-            // ── JSON responses for 401/403 ────────────────────────────────────
+            // ── Custom JSON 401 / 403 response handlers ──────────────────────
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((request, response, e) ->
                     writeJson(response, HttpServletResponse.SC_UNAUTHORIZED,
@@ -121,7 +165,7 @@ public class SecurityConfig {
                         "{\"error\":\"Forbidden\",\"message\":\"Access denied\"}"))
             )
 
-            // ── Wire in our UserDetailsService ───────────────────────────────
+            // ── Wire in UserDetailsService ───────────────────────────────────
             .authenticationProvider(authenticationProvider());
 
         return http.build();

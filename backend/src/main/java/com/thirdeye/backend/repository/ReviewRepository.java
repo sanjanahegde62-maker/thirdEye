@@ -8,5 +8,6 @@ import java.util.List;
 public interface ReviewRepository extends JpaRepository<Review, Long> {
 
     List<Review> findByProject_Id(Long projectId);
+    List<Review> findByProject_Owner_EmailOrderByIdDesc(String email);
     boolean existsByIdAndProject_Owner_Email(Long id, String email);
 }

@@ -11,6 +11,8 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
 
     List<Finding> findByReview_Id(Long reviewId);
 
+    List<Finding> findByReview_Project_Owner_EmailOrderByIdDesc(String email);
+
     Optional<Finding> findByIdAndReview_Id(Long id, Long reviewId);
 
     /** Removes all findings for a review — used before re-running analysis to prevent duplicates. */
